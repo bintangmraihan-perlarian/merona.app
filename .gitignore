@@ -1,0 +1,35 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Rust
+core/target/
+
+# Python (benchmark harness)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local benchmark corpus and render scratch
+bench-data/
+*.ppm
+
+# Editor / OS
+.idea/
+*.iml
+.DS_Store
+*.log
+*.hprof
+
+# Agent tooling, not part of the app
+.agents/

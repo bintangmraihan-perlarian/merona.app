@@ -1,0 +1,183 @@
+package app.merona.photo.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun SettingsScreen(
+    themeMode: ThemeMode,
+    onTheme: (ThemeMode) -> Unit,
+) {
+    val palette = MeronaColors
+    val context = LocalContext.current
+    val importedCount = remember { PresetStore.all(context).size }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        ScreenHeader(
+            title = "Settings",
+            subtitle = "Appearance and engine",
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SettingsGroup(title = "Appearance") {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Theme", color = palette.text, style = MeronaType.body)
+                    Text(
+                        text = "Camera and editor canvas remain neutral dark for accurate color.",
+                        color = palette.muted,
+                        style = MeronaType.bodySmall,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(palette.surfaceRaised)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            val active = mode == themeMode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) palette.surface else palette.surfaceRaised)
+                                    .then(
+                                        if (active) Modifier.border(1.dp, palette.hairline, CircleShape)
+                                        else Modifier
+                                    )
+                                    .clickable { onTheme(mode) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (active) palette.accent else palette.muted,
+                                    style = MeronaType.label,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsGroup(title = "Tools & Models") {
+                SettingRow(
+                    title = "Remove object model",
+                    subtitle = "On-device inpainting · local weights",
+                    trailing = { StatusPill(text = "Soon") },
+                )
+            }
+
+            SettingsGroup(title = "Engine") {
+                SettingRow(
+                    title = "Render pipeline",
+                    subtitle = "merona-core · Linear f32 · wgpu",
+                    trailing = {
+                        Text("0.6.2", color = palette.muted, style = MeronaType.numeric)
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 1.dp,
+                    color = palette.hairline,
+                )
+                SettingRow(
+                    title = "Imported presets",
+                    subtitle = "Stored locally on device",
+                    trailing = {
+                        Text(
+                            text = importedCount.toString(),
+                            color = palette.muted,
+                            style = MeronaType.numeric,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    val palette = MeronaColors
+    Column {
+        Text(
+            text = title,
+            color = palette.muted,
+            style = MeronaType.label,
+            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.hairline, RoundedCornerShape(18.dp)),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    subtitle: String,
+    trailing: @Composable () -> Unit,
+) {
+    val palette = MeronaColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(title, color = palette.text, style = MeronaType.body)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = palette.muted, style = MeronaType.bodySmall)
+        }
+        trailing()
+    }
+}

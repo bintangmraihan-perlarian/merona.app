@@ -1,0 +1,1935 @@
+package app.merona.photo.ui
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Camera
+import androidx.compose.material.icons.rounded.ChangeHistory
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoFilter
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tonality
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.merona_core.EditParams
+import uniffi.merona_core.EditSnapshot
+import uniffi.merona_core.Image
+import uniffi.merona_core.editLoadJson
+import uniffi.merona_core.editPaste
+import uniffi.merona_core.editSaveJson
+import uniffi.merona_core.imageCrop
+import uniffi.merona_core.imageFlip
+import uniffi.merona_core.imageOpen
+import uniffi.merona_core.imageRender
+import uniffi.merona_core.imageResize
+import uniffi.merona_core.imageRotate90
+import uniffi.merona_core.presetExportSnapshotDng
+import uniffi.merona_core.presetExportSnapshotXmp
+import java.io.File
+import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+private const val PREVIEW_MAX = 2560u
+private const val PROXY_MAX = 800u
+private const val EXPORT_MAX = 4096
+
+private enum class Tool { None, Presets, Crop, Edit }
+
+private enum class EditCategory(val label: String, val icon: ImageVector) {
+    Light("Light", Icons.Rounded.LightMode),
+    Curve("Curve", Icons.AutoMirrored.Rounded.ShowChart),
+    Color("Color", Icons.Rounded.Palette),
+    Grading("Grading", Icons.Rounded.Tonality),
+    Blur("Blur", Icons.Rounded.BlurOn),
+    Effects("Effects", Icons.Rounded.AutoFixHigh),
+    Detail("Detail", Icons.Rounded.ChangeHistory),
+    Optics("Optics", Icons.Rounded.Camera),
+}
+
+private enum class PresetFilterTab(val label: String) { All("All"), Presets("Presets"), Imported("Imported") }
+private val BLUR_MODES = listOf("Whole" to 0u, "Radial" to 1u, "Linear" to 2u, "Vignette" to 3u)
+
+private enum class ColorSubTab(val label: String) { Basic("Basic"), Mix("Color Mix"), Calibration("Calibration") }
+private enum class GradingBand(val label: String) { Shadows("Shadows"), Midtones("Midtones"), Highlights("Highlights") }
+private enum class EffectsSubTab(val label: String) {
+    General("General"), Vignette("Vignette"), Grain("Grain"), Glow("Glow")
+}
+
+private val HSL_SWATCHES = listOf(
+    "Red" to Color(0xFFE5484D),
+    "Orange" to Color(0xFFF76B15),
+    "Yellow" to Color(0xFFFFC53D),
+    "Green" to Color(0xFF30A46C),
+    "Aqua" to Color(0xFF00A2C7),
+    "Blue" to Color(0xFF3E63DD),
+    "Purple" to Color(0xFF8E4EC6),
+    "Magenta" to Color(0xFFD6409F),
+)
+
+private val GLOW_STYLES = listOf("Bloom", "Diffusion", "Halation", "Motion", "Streak")
+
+private enum class ExportFormat(val label: String, val ext: String, val mime: String) {
+    JPEG("JPEG · 98% Quality", "jpg", "image/jpeg"),
+    PNG("PNG · Lossless", "png", "image/png"),
+}
+
+private class Loaded(
+    val working: Image,
+    val proxy: Image,
+    val thumbSrc: Image,
+    val origWidth: Int,
+    val origHeight: Int,
+    val isUltraHdr: Boolean,
+)
+
+@Composable
+fun EditorScreen(
+    photo: GalleryPhoto?,
+    presets: List<Preset>,
+    library: List<GalleryPhoto> = emptyList(),
+    onSwitchPhoto: (GalleryPhoto) -> Unit = {},
+    onBack: () -> Unit,
+    onEdited: (GalleryPhoto?) -> Unit,
+    onThumbnailUpdated: () -> Unit = {},
+    onPresetsChanged: () -> Unit = {},
+) {
+    DarkroomSurface {
+        EditorScreenContent(
+            photo = photo,
+            presets = presets,
+            library = library,
+            onSwitchPhoto = onSwitchPhoto,
+            onBack = onBack,
+            onEdited = onEdited,
+            onThumbnailUpdated = onThumbnailUpdated,
+            onPresetsChanged = onPresetsChanged,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EditorScreenContent(
+    photo: GalleryPhoto?,
+    presets: List<Preset>,
+    library: List<GalleryPhoto>,
+    onSwitchPhoto: (GalleryPhoto) -> Unit,
+    onBack: () -> Unit,
+    onEdited: (GalleryPhoto?) -> Unit,
+    onThumbnailUpdated: () -> Unit,
+    onPresetsChanged: () -> Unit,
+) {
+    val palette = MeronaColors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val swipeOffsetX = remember { Animatable(0f) }
+    val currentLibraryIndex = remember(photo?.uri, library) {
+        if (photo == null) -1 else library.indexOfFirst { it.uri == photo.uri }
+    }
+
+    var loaded by remember { mutableStateOf<Loaded?>(null) }
+    var useUltraHdr by remember { mutableStateOf(false) }
+    var sidecarLoaded by remember { mutableStateOf(false) }
+    var params by remember { mutableStateOf(neutralParams()) }
+    var currentName by remember { mutableStateOf("Original") }
+    var activePresetBase by remember { mutableStateOf<EditParams?>(null) }
+    var presetAmount by remember { mutableFloatStateOf(1f) }
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var originalPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var comparingOriginal by remember { mutableStateOf(false) }
+    var presetThumbs by remember { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
+    var presetTab by remember { mutableStateOf(PresetFilterTab.All) }
+    var tool by remember { mutableStateOf(Tool.None) }
+    var category by remember { mutableStateOf(EditCategory.Light) }
+    var colorSub by remember { mutableStateOf(ColorSubTab.Basic) }
+    var hslBand by remember { mutableIntStateOf(0) }
+    var gradingBand by remember { mutableStateOf(GradingBand.Shadows) }
+    var curveChannel by remember { mutableStateOf(CurveChannel.White) }
+    var effectsSub by remember { mutableStateOf(EffectsSubTab.General) }
+    var selectedParamIndex by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragStartParams by remember { mutableStateOf<EditParams?>(null) }
+    var cropDragging by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var statusIsError by remember { mutableStateOf(false) }
+
+    // Crop & geometry state.
+    var cropX by remember { mutableFloatStateOf(0f) }
+    var cropY by remember { mutableFloatStateOf(0f) }
+    var cropW by remember { mutableFloatStateOf(1f) }
+    var cropH by remember { mutableFloatStateOf(1f) }
+    var angle by remember { mutableFloatStateOf(0f) }
+    var quarterTurns by remember { mutableIntStateOf(0) }
+    var flipH by remember { mutableStateOf(false) }
+    var flipV by remember { mutableStateOf(false) }
+    var aspectLabel by remember { mutableStateOf("Free") }
+    var lockedAspect by remember { mutableStateOf<Float?>(null) }
+
+    var history by remember { mutableStateOf<List<EditParams>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<EditParams>>(emptyList()) }
+    var clipboard by remember { mutableStateOf<EditSnapshot?>(null) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
+
+    fun notify(msg: String, error: Boolean = false) {
+        statusIsError = error
+        status = msg
+    }
+
+    LaunchedEffect(status) {
+        if (status.isNotEmpty()) {
+            delay(2600)
+            status = ""
+            statusIsError = false
+        }
+    }
+
+    LaunchedEffect(category, effectsSub, colorSub, hslBand, gradingBand) {
+        selectedParamIndex = 0
+    }
+
+    // Load photo (with Android 14+ Ultra HDR Gain Map headroom when enabled) + existing sidecar edits.
+    LaunchedEffect(photo?.uri, useUltraHdr) {
+        val result = withContext(Dispatchers.Default) {
+            runCatching {
+                val opened = BitmapLoader.openWorkingImage(
+                    context = context,
+                    uri = photo?.uri,
+                    decodeMaxEdge = EXPORT_MAX,
+                    workingMaxDim = PREVIEW_MAX,
+                    useGainmap = useUltraHdr,
+                )
+                val sidecar = if (!sidecarLoaded) {
+                    photo?.name?.let { name ->
+                        val f = File(File(context.filesDir, "edits"), "$name.json")
+                        if (f.exists()) runCatching { editLoadJson(f.readText()) }.getOrNull() else null
+                    }
+                } else {
+                    null
+                }
+                Loaded(
+                    working = opened.image,
+                    proxy = imageResize(opened.image, PROXY_MAX),
+                    thumbSrc = imageResize(opened.image, 144u),
+                    origWidth = opened.origWidth,
+                    origHeight = opened.origHeight,
+                    isUltraHdr = opened.isUltraHdr,
+                ) to sidecar
+            }
+        }
+        result.onSuccess { (l, sidecar) ->
+            loaded = l
+            if (sidecar != null && !sidecarLoaded) {
+                params = sidecar.params
+                currentName = sidecar.presetName.ifEmpty { "Original" }
+                cropX = sidecar.cropX
+                cropY = sidecar.cropY
+                cropW = sidecar.cropWidth.coerceIn(0.08f, 1f)
+                cropH = sidecar.cropHeight.coerceIn(0.08f, 1f)
+                angle = sidecar.cropAngle
+                flipH = sidecar.cropFlipH
+                flipV = sidecar.cropFlipV
+            }
+            sidecarLoaded = true
+            onEdited(photo)
+        }.onFailure {
+            notify("Could not open photo: ${it.message}", error = true)
+        }
+    }
+
+    // Render live small thumbnails of the CURRENT photo across all presets when Presets tab opens.
+    LaunchedEffect(loaded, presets, tool) {
+        val l = loaded ?: return@LaunchedEffect
+        if (tool != Tool.Presets || presetThumbs.size == presets.size) return@LaunchedEffect
+        presetThumbs = withContext(Dispatchers.Default) {
+            presets.map { preset ->
+                runCatching { renderBitmap(l.thumbSrc, preset.toParams()).asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+
+    // Persist sidecar per photo.
+    LaunchedEffect(loaded, params, cropX, cropY, cropW, cropH, angle, flipH, flipV) {
+        if (loaded == null) return@LaunchedEffect
+        val name = photo?.name ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.filesDir, "edits").apply { mkdirs() }
+                val snap = snapshotOf(currentName, params, cropX, cropY, cropW, cropH, angle, flipH, flipV)
+                File(dir, "$name.json").writeText(editSaveJson(snap))
+            }
+        }
+    }
+
+    // Render unedited original for current geometry so press-and-hold Before/After is instant.
+    LaunchedEffect(loaded, tool, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV) {
+        val l = loaded ?: return@LaunchedEffect
+        if (tool == Tool.Crop) return@LaunchedEffect
+        val orig = withContext(Dispatchers.Default) {
+            runCatching {
+                var img = if (quarterTurns % 4 != 0) imageRotate90(l.working, (quarterTurns % 4).toUInt()) else l.working
+                if (flipH || flipV) img = imageFlip(img, flipH, flipV)
+                val geom = imageCrop(img, cropX, cropY, cropW, cropH, angle)
+                renderBitmap(geom, neutralParams())
+            }.getOrNull()
+        }
+        if (orig != null) originalPreview = orig
+    }
+
+    // Render main preview.
+    LaunchedEffect(loaded, params, dragging, tool, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV) {
+        val l = loaded ?: return@LaunchedEffect
+        val source = if (dragging) l.proxy else l.working
+        val inCrop = tool == Tool.Crop
+        val rendered = withContext(Dispatchers.Default) {
+            runCatching {
+                var img = if (quarterTurns % 4 != 0) imageRotate90(source, (quarterTurns % 4).toUInt()) else source
+                if (flipH || flipV) img = imageFlip(img, flipH, flipV)
+                val geom = if (inCrop) img else imageCrop(img, cropX, cropY, cropW, cropH, angle)
+                renderBitmap(geom, params)
+            }
+        }
+        rendered.onSuccess { preview = it }
+            .onFailure { notify("Render failed: ${it.message}", error = true) }
+    }
+
+    // Save edited preview thumbnail to disk (debounced) so Home shows the latest edited look.
+    LaunchedEffect(preview, dragging, tool) {
+        val bmp = preview ?: return@LaunchedEffect
+        val name = photo?.name ?: return@LaunchedEffect
+        if (dragging || tool == Tool.Crop) return@LaunchedEffect
+        delay(350)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                saveEditedThumbnail(context, name, bmp)
+            }
+        }
+        onThumbnailUpdated()
+    }
+
+    fun push(p: EditParams) {
+        if (dragging) {
+            // While dragging a slider, coalesce intermediate ticks into one undo step.
+            if (dragStartParams == null) dragStartParams = params
+            params = p
+            return
+        }
+        if (p != params) {
+            history = (history + params).takeLast(40)
+            redoStack = emptyList()
+            params = p
+        }
+    }
+
+    fun onDragStateChanged(isDragging: Boolean) {
+        if (isDragging && !dragging) {
+            dragStartParams = params
+        } else if (!isDragging && dragging) {
+            val start = dragStartParams
+            if (start != null && start != params) {
+                history = (history + start).takeLast(40)
+                redoStack = emptyList()
+            }
+            dragStartParams = null
+        }
+        dragging = isDragging
+    }
+
+    fun runExport(config: ExportConfig) {
+        scope.launch {
+            notify("Exporting ${config.format.label}…")
+            val r = withContext(Dispatchers.Default) {
+                runCatching {
+                    exportPhotoWithConfig(
+                        context = context,
+                        photo = photo,
+                        params = params,
+                        cropX = cropX,
+                        cropY = cropY,
+                        cropW = cropW,
+                        cropH = cropH,
+                        angle = angle,
+                        quarterTurns = quarterTurns,
+                        flipH = flipH,
+                        flipV = flipV,
+                        config = config,
+                    )
+                }
+            }
+            r.onSuccess { (name, dims) -> notify("Saved $name ($dims)") }
+                .onFailure { notify("Export failed: ${it.message}", error = true) }
+        }
+    }
+
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize().background(palette.canvas),
+        background = {
+            val shown = preview
+            if (shown != null) {
+                val topPad = if (tool == Tool.Crop) 68.dp else 0.dp
+                val bottomPad = when (tool) {
+                    Tool.Crop -> 208.dp
+                    Tool.Edit -> 286.dp
+                    Tool.Presets -> 200.dp
+                    Tool.None -> 0.dp
+                }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(
+                            top = topPad,
+                            bottom = bottomPad,
+                            start = if (tool == Tool.Crop) 20.dp else 0.dp,
+                            end = if (tool == Tool.Crop) 20.dp else 0.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val bmpAspect = shown.width.toFloat() / shown.height.toFloat().coerceAtLeast(1f)
+                    val boxAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+                    val fittedW = if (bmpAspect > boxAspect) maxWidth else maxHeight * bmpAspect
+                    val fittedH = if (bmpAspect > boxAspect) maxWidth / bmpAspect else maxHeight
+
+                    if (tool == Tool.Crop) {
+                        val rad = Math.toRadians(abs(angle).toDouble())
+                        val cosA = cos(rad).toFloat()
+                        val sinA = sin(rad).toFloat()
+                        val fillScale = maxOf(
+                            cosA + sinA / bmpAspect.coerceAtLeast(0.1f),
+                            cosA + sinA * bmpAspect,
+                        ).coerceAtLeast(1f)
+
+                        Box(modifier = Modifier.size(fittedW, fittedH).clipToBounds()) {
+                            Image(
+                                bitmap = shown.asImageBitmap(),
+                                contentDescription = "Photo to crop",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        rotationZ = angle
+                                        scaleX = fillScale
+                                        scaleY = fillScale
+                                    },
+                            )
+                            CropFrame(
+                                cropX = cropX,
+                                cropY = cropY,
+                                cropW = cropW,
+                                cropH = cropH,
+                                lockedAspect = lockedAspect,
+                                imageAspect = bmpAspect,
+                                onDragActiveChange = { cropDragging = it },
+                                onChange = { x, y, w, h ->
+                                    cropX = x; cropY = y; cropW = w; cropH = h
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    } else if (tool == Tool.Edit && category == EditCategory.Blur && (params.blurMode == 1u || params.blurMode == 2u)) {
+                        Box(modifier = Modifier.size(fittedW, fittedH)) {
+                            Image(
+                                bitmap = shown.asImageBitmap(),
+                                contentDescription = "Photo",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            BlurFocusOverlay(
+                                blurMode = params.blurMode.toInt(),
+                                cx = params.blurCx,
+                                cy = params.blurCy,
+                                inner = params.blurInner,
+                                outer = params.blurOuter,
+                                onChange = { cx, cy, inner, outer ->
+                                    params = params.copy(
+                                        blurCx = cx,
+                                        blurCy = cy,
+                                        blurInner = inner,
+                                        blurOuter = outer,
+                                        blur = if (params.blur < 0.05f) 0.45f else params.blur,
+                                    )
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    } else {
+                        val displayBmp = if (comparingOriginal && originalPreview != null) originalPreview!! else shown
+                        Image(
+                            bitmap = displayBmp.asImageBitmap(),
+                            contentDescription = "Photo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = zoom
+                                    scaleY = zoom
+                                    translationX = if (zoom > 1.02f) panX else swipeOffsetX.value
+                                    translationY = if (zoom > 1.02f) panY else 0f
+                                }
+                                .pointerInput(tool, library, currentLibraryIndex) {
+                                    val swipeThresholdPx = 88.dp.toPx()
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        var swiping = false
+                                        var totalDx = 0f
+                                        var totalDy = 0f
+                                        var multiTouch = false
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pressedCount = event.changes.count { it.pressed }
+                                            if (pressedCount >= 2) {
+                                                multiTouch = true
+                                                if (swiping) {
+                                                    swiping = false
+                                                    scope.launch { swipeOffsetX.snapTo(0f) }
+                                                }
+                                                val gestureZoom = event.calculateZoom()
+                                                val pan = event.calculatePan()
+                                                if (gestureZoom != 1f || zoom > 1f) {
+                                                    comparingOriginal = false
+                                                }
+                                                zoom = (zoom * gestureZoom).coerceIn(1f, 6f)
+                                                if (zoom > 1f) {
+                                                    panX += pan.x
+                                                    panY += pan.y
+                                                } else {
+                                                    panX = 0f; panY = 0f
+                                                }
+                                                event.changes.forEach { if (it.pressed) it.consume() }
+                                            } else if (pressedCount == 1 && !multiTouch) {
+                                                val pan = event.calculatePan()
+                                                if (zoom > 1.02f) {
+                                                    comparingOriginal = false
+                                                    panX += pan.x
+                                                    panY += pan.y
+                                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                                } else if (tool == Tool.None && library.size > 1 && currentLibraryIndex >= 0) {
+                                                    totalDx += pan.x
+                                                    totalDy += pan.y
+                                                    if (!swiping && abs(totalDx) > 18f && abs(totalDx) > abs(totalDy) * 1.25f) {
+                                                        swiping = true
+                                                        comparingOriginal = false
+                                                    }
+                                                    if (swiping) {
+                                                        val hasPrev = currentLibraryIndex > 0
+                                                        val hasNext = currentLibraryIndex < library.lastIndex
+                                                        val resistance = when {
+                                                            totalDx > 0f && !hasPrev -> 0.22f
+                                                            totalDx < 0f && !hasNext -> 0.22f
+                                                            else -> 1f
+                                                        }
+                                                        scope.launch { swipeOffsetX.snapTo(totalDx * resistance) }
+                                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                                    }
+                                                }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+
+                                        if (swiping) {
+                                            val target = when {
+                                                totalDx < -swipeThresholdPx && currentLibraryIndex < library.lastIndex ->
+                                                    library[currentLibraryIndex + 1]
+                                                totalDx > swipeThresholdPx && currentLibraryIndex > 0 ->
+                                                    library[currentLibraryIndex - 1]
+                                                else -> null
+                                            }
+                                            if (target != null) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSwitchPhoto(target)
+                                            } else {
+                                                scope.launch {
+                                                    swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 500f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            comparingOriginal = false
+                                            if (zoom > 1.15f) {
+                                                zoom = 1f; panX = 0f; panY = 0f
+                                            } else {
+                                                zoom = 2.5f; panX = 0f; panY = 0f
+                                            }
+                                        },
+                                        onPress = {
+                                            val job = scope.launch {
+                                                delay(180)
+                                                comparingOriginal = true
+                                            }
+                                            try {
+                                                tryAwaitRelease()
+                                            } finally {
+                                                job.cancel()
+                                                comparingOriginal = false
+                                            }
+                                        },
+                                    )
+                                },
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = status.ifEmpty { "Developing…" },
+                    color = palette.muted,
+                    style = MeronaType.body,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+        },
+        overlay = {
+
+        // Top floating bar.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { onBack() }
+                if (loaded?.isUltraHdr == true) {
+                    LiquidGlass(corner = 14.dp, shape = CircleShape) {
+                        Text(
+                            text = if (useUltraHdr) "HDR" else "SDR",
+                            color = if (useUltraHdr) palette.accent else palette.muted,
+                            style = MeronaType.numericSmall,
+                            modifier = Modifier
+                                .clickable {
+                                    useUltraHdr = !useUltraHdr
+                                    notify(if (useUltraHdr) "Ultra HDR headroom ON" else "Ultra HDR headroom OFF (SDR)")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlassIconButton(
+                    icon = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = "Undo",
+                    enabled = history.isNotEmpty(),
+                ) {
+                    history.lastOrNull()?.let { prev ->
+                        redoStack = (redoStack + params).takeLast(40)
+                        params = prev
+                        history = history.dropLast(1)
+                    }
+                }
+                GlassIconButton(
+                    icon = Icons.AutoMirrored.Rounded.Redo,
+                    contentDescription = "Redo",
+                    enabled = redoStack.isNotEmpty(),
+                ) {
+                    redoStack.lastOrNull()?.let { next ->
+                        history = (history + params).takeLast(40)
+                        params = next
+                        redoStack = redoStack.dropLast(1)
+                    }
+                }
+                GlassIconButton(Icons.Rounded.Share, "Share") {
+                    scope.launch {
+                        notify("Preparing share…")
+                        val r = withContext(Dispatchers.Default) {
+                            runCatching {
+                                val bmp = renderFullRes(context, photo, params, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV, maxEdge = 2400)
+                                val file = File(context.cacheDir, "merona-share.jpg")
+                                file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 96, it) }
+                                file
+                            }
+                        }
+                        r.onSuccess { file ->
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/jpeg"
+                                putExtra(
+                                    Intent.EXTRA_STREAM,
+                                    FileProvider.getUriForFile(context, "${context.packageName}.files", file),
+                                )
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(intent, "Share photo")) }
+                                .onFailure { notify("Share failed", error = true) }
+                        }.onFailure {
+                            notify("Share failed: ${it.message}", error = true)
+                        }
+                    }
+                }
+                // 1-tap quick JPEG export; long-press opens full Export Options sheet.
+                LiquidGlass(
+                    modifier = Modifier.size(42.dp),
+                    corner = 21.dp,
+                    shape = CircleShape,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .combinedClickable(
+                                onClick = {
+                                    showMenu = false
+                                    runExport(ExportConfig())
+                                },
+                                onLongClick = {
+                                    showMenu = false
+                                    showExportDialog = true
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Export (hold for options)",
+                            tint = palette.text,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                GlassIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "More options",
+                    active = showMenu,
+                ) {
+                    showMenu = !showMenu
+                }
+            }
+        }
+
+        // Floating "Original" pill while press-and-hold Before/After is active.
+        AnimatedVisibility(
+            visible = comparingOriginal,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp),
+        ) {
+            LiquidGlass(corner = 18.dp, shape = CircleShape) {
+                Text(
+                    text = "Original",
+                    color = palette.accent,
+                    style = MeronaType.labelSmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // Overflow menu.
+        if (showMenu) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 66.dp, end = 12.dp),
+            ) {
+                LiquidGlass(
+                    modifier = Modifier.width(232.dp),
+                    corner = 20.dp,
+                    tint = Color(0xE616161A),
+                ) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        MenuItem("Export options…") {
+                            showMenu = false
+                            showExportDialog = true
+                        }
+                        MenuItem("Save as preset") {
+                            showMenu = false
+                            showSavePresetDialog = true
+                        }
+                        MenuItem("Export as DNG preset") {
+                            showMenu = false
+                            scope.launch {
+                                val snap = snapshotOf(currentName, params, cropX, cropY, cropW, cropH, angle, flipH, flipV)
+                                val stamp = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date())
+                                val r = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val dngBytes = presetExportSnapshotDng(snap, stamp)
+                                        saveDngToDownloads(context, currentName, dngBytes)
+                                    }
+                                }
+                                r.onSuccess { fileName -> notify("Saved $fileName to Downloads/Merona") }
+                                    .onFailure { notify("DNG export failed: ${it.message}", error = true) }
+                            }
+                        }
+                        HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(horizontal = 12.dp))
+                        MenuItem("Copy settings") {
+                            val snap = snapshotOf(currentName, params, cropX, cropY, cropW, cropH, angle, flipH, flipV)
+                            clipboard = snap
+                            runCatching { copiedEdits = editSaveJson(snap) }
+                            notify("Settings copied")
+                            showMenu = false
+                        }
+                        MenuItem("Paste settings", enabled = clipboard != null) {
+                            clipboard?.let { src ->
+                                push(editPaste(snapshotOf(currentName, params, cropX, cropY, cropW, cropH, angle, flipH, flipV), src, false).params)
+                                notify("Settings pasted")
+                            }
+                            showMenu = false
+                        }
+                        MenuItem("Photo info") {
+                            val dims = loaded?.let { "${it.origWidth}×${it.origHeight}" } ?: "—"
+                            notify("${photo?.name ?: "Sample"} · $dims")
+                            showMenu = false
+                        }
+                        HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(horizontal = 12.dp))
+                        MenuItem("Reset all edits") {
+                            push(neutralParams())
+                            currentName = "Original"
+                            activePresetBase = null
+                            presetAmount = 1f
+                            cropX = 0f; cropY = 0f; cropW = 1f; cropH = 1f; angle = 0f; quarterTurns = 0
+                            flipH = false; flipV = false
+                            aspectLabel = "Free"; lockedAspect = null
+                            notify("Edits reset")
+                            showMenu = false
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom chrome stack.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AnimatedVisibility(visible = status.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+                GlassToast(text = status, isError = statusIsError)
+            }
+
+            when (tool) {
+                Tool.Presets -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (activePresetBase != null && currentName != "Original") {
+                        LiquidGlass(Modifier.fillMaxWidth(), corner = 20.dp, tint = Color(0xCC141418)) {
+                            Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                RulerSlider(
+                                    label = "Strength",
+                                    value = presetAmount,
+                                    range = 0f..2f,
+                                    defaultValue = 1f,
+                                    display = { "${(it * 100).toInt()}%" },
+                                    onDragging = { onDragStateChanged(it) },
+                                    onChange = { amt ->
+                                        presetAmount = amt
+                                        activePresetBase?.let { base -> push(scalePresetParams(base, amt)) }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    PresetThumbnailRow(
+                        presets = presets,
+                        thumbs = presetThumbs,
+                        current = currentName,
+                        activeTab = presetTab,
+                        onTab = { presetTab = it },
+                    ) { preset ->
+                        val base = preset.toParams()
+                        if (preset.summary == null) {
+                            activePresetBase = null
+                            presetAmount = 1f
+                        } else {
+                            activePresetBase = base
+                            presetAmount = 1f
+                        }
+                        push(base)
+                        currentName = preset.name
+                    }
+                }
+
+                Tool.Crop -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AnimatedVisibility(
+                        visible = !cropDragging,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            GlassIconButton(
+                                icon = Icons.AutoMirrored.Rounded.RotateRight,
+                                contentDescription = "Rotate 90 degrees",
+                                size = 38.dp,
+                            ) {
+                                quarterTurns = (quarterTurns + 1) % 4
+                                cropX = 0f; cropY = 0f; cropW = 1f; cropH = 1f
+                                aspectLabel = "Free"; lockedAspect = null
+                            }
+                            GlassIconButton(
+                                icon = Icons.Rounded.Flip,
+                                contentDescription = "Flip horizontal",
+                                active = flipH,
+                                size = 38.dp,
+                            ) {
+                                flipH = !flipH
+                            }
+                            Box(Modifier.graphicsLayer { rotationZ = 90f }) {
+                                GlassIconButton(
+                                    icon = Icons.Rounded.Flip,
+                                    contentDescription = "Flip vertical",
+                                    active = flipV,
+                                    size = 38.dp,
+                                ) {
+                                    flipV = !flipV
+                                }
+                            }
+                            Box(Modifier.weight(1f)) {
+                                AngleDial(angle = angle, onAngle = { angle = it })
+                            }
+                        }
+                    }
+
+                    AspectRow(
+                        selectedLabel = aspectLabel,
+                        isModified = cropX != 0f || cropY != 0f || cropW != 1f || cropH != 1f || angle != 0f || quarterTurns != 0 || flipH || flipV,
+                        onReset = {
+                            cropX = 0f; cropY = 0f; cropW = 1f; cropH = 1f; angle = 0f; quarterTurns = 0
+                            flipH = false; flipV = false
+                            aspectLabel = "Free"; lockedAspect = null
+                        },
+                    ) { label, want ->
+                        aspectLabel = label
+                        val wImg = (loaded?.working?.width()?.toFloat() ?: 1f)
+                        val hImg = (loaded?.working?.height()?.toFloat() ?: 1f).coerceAtLeast(1f)
+                        val ar = if (quarterTurns % 2 == 1) hImg / wImg else wImg / hImg
+                        when {
+                            want == null -> lockedAspect = null
+                            want <= 0f -> {
+                                lockedAspect = ar
+                                cropW = 1f; cropH = 1f; cropX = 0f; cropY = 0f
+                            }
+                            else -> {
+                                lockedAspect = want
+                                val (w, h) = if (ar > want) (want / ar) to 1f else 1f to (ar / want)
+                                cropW = w; cropH = h
+                                cropX = (1f - w) / 2f; cropY = (1f - h) / 2f
+                            }
+                        }
+                    }
+                }
+
+                Tool.Edit -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditControlsPanel(
+                        category = category,
+                        colorSub = colorSub,
+                        hslBand = hslBand,
+                        gradingBand = gradingBand,
+                        curveChannel = curveChannel,
+                        effectsSub = effectsSub,
+                        selectedParamIndex = selectedParamIndex,
+                        params = params,
+                        onColorSub = { colorSub = it },
+                        onHslBand = { hslBand = it },
+                        onGradingBand = { gradingBand = it },
+                        onCurveChannel = { curveChannel = it },
+                        onEffectsSub = { effectsSub = it },
+                        onSelectParam = { selectedParamIndex = it },
+                        onChange = { push(it) },
+                        onDragging = { onDragStateChanged(it) },
+                    )
+                    EditCategoryBar(
+                        selected = category,
+                        params = params,
+                        onSelect = { category = it },
+                    )
+                }
+
+                Tool.None -> Unit
+            }
+
+            // Primary bottom tool bar.
+            LiquidGlass(Modifier.fillMaxWidth(), corner = 30.dp, shape = CircleShape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ToolButton("Presets", Icons.Rounded.PhotoFilter, tool == Tool.Presets) {
+                        tool = if (tool == Tool.Presets) Tool.None else Tool.Presets
+                    }
+                    ToolButton("Crop", Icons.Rounded.Crop, tool == Tool.Crop) {
+                        tool = if (tool == Tool.Crop) Tool.None else Tool.Crop
+                        zoom = 1f; panX = 0f; panY = 0f
+                    }
+                    ToolButton("Edit", Icons.Rounded.Tune, tool == Tool.Edit) {
+                        tool = if (tool == Tool.Edit) Tool.None else Tool.Edit
+                    }
+                    ToolButton("Mask", Icons.Rounded.Brush, active = false, soon = true) {
+                        notify("Masking is coming soon")
+                    }
+                    ToolButton("AI", Icons.Rounded.AutoAwesome, active = false, soon = true) {
+                        notify("AI tools coming soon")
+                    }
+                }
+            }
+        }
+        },
+    )
+
+    if (showExportDialog) {
+        ExportOptionsDialog(
+            title = "Export photo",
+            onDismiss = { showExportDialog = false },
+            onExport = { cfg ->
+                showExportDialog = false
+                runExport(cfg)
+            },
+        )
+    }
+
+    if (showSavePresetDialog) {
+        val suggested = if (currentName == "Original") "My Look" else "$currentName Copy"
+        PresetMetadataDialog(
+            title = "Save as preset",
+            initialName = suggested,
+            initialTag = "CUSTOM",
+            confirmLabel = "Save",
+            onDismiss = { showSavePresetDialog = false },
+            onConfirm = { customName, customTag ->
+                showSavePresetDialog = false
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val snap = snapshotOf(customName, params, cropX, cropY, cropW, cropH, angle, flipH, flipV)
+                            val xmp = presetExportSnapshotXmp(snap)
+                            val safeBase = customName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "preset" }
+                            val fileName = "${safeBase}_${System.currentTimeMillis() % 100000}.xmp"
+                            PresetStore.save(
+                                context,
+                                fileName,
+                                xmp.toByteArray(Charsets.UTF_8),
+                                PresetMeta(customName, customTag),
+                            )
+                        }
+                    }
+                    r.onSuccess {
+                        onPresetsChanged()
+                        notify("Saved preset \"$customName\"")
+                    }.onFailure {
+                        notify("Save preset failed: ${it.message}", error = true)
+                    }
+                }
+            },
+        )
+    }
+}
+
+private data class RulerSpec(
+    val label: String,
+    val value: Float,
+    val range: ClosedFloatingPointRange<Float>,
+    val defaultValue: Float = 0f,
+    val display: (Float) -> String,
+    val apply: (EditParams, Float) -> EditParams,
+)
+
+@Composable
+private fun EditControlsPanel(
+    category: EditCategory,
+    colorSub: ColorSubTab,
+    hslBand: Int,
+    gradingBand: GradingBand,
+    curveChannel: CurveChannel,
+    effectsSub: EffectsSubTab,
+    selectedParamIndex: Int,
+    params: EditParams,
+    onColorSub: (ColorSubTab) -> Unit,
+    onHslBand: (Int) -> Unit,
+    onGradingBand: (GradingBand) -> Unit,
+    onCurveChannel: (CurveChannel) -> Unit,
+    onEffectsSub: (EffectsSubTab) -> Unit,
+    onSelectParam: (Int) -> Unit,
+    onChange: (EditParams) -> Unit,
+    onDragging: (Boolean) -> Unit,
+) {
+    val palette = MeronaColors
+    LiquidGlass(Modifier.fillMaxWidth(), corner = 24.dp, tint = Color(0xCC141418)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            if (category == EditCategory.Curve) {
+                val (xs, ys) = when (curveChannel) {
+                    CurveChannel.White -> params.curveX to params.curveY
+                    CurveChannel.Red -> params.curveRedX to params.curveRedY
+                    CurveChannel.Green -> params.curveGreenX to params.curveGreenY
+                    CurveChannel.Blue -> params.curveBlueX to params.curveBlueY
+                }
+                ToneCurveEditor(
+                    channel = curveChannel,
+                    onChannel = onCurveChannel,
+                    xs = xs,
+                    ys = ys,
+                    onDragging = onDragging,
+                    onChange = { nx, ny ->
+                        val updated = when (curveChannel) {
+                            CurveChannel.White -> params.copy(curveX = nx, curveY = ny)
+                            CurveChannel.Red -> params.copy(curveRedX = nx, curveRedY = ny)
+                            CurveChannel.Green -> params.copy(curveGreenX = nx, curveGreenY = ny)
+                            CurveChannel.Blue -> params.copy(curveBlueX = nx, curveBlueY = ny)
+                        }
+                        onChange(updated)
+                    },
+                )
+                return@Column
+            }
+
+            if (category == EditCategory.Optics) {
+                OpticsToggleRow(
+                    label = "Remove Chromatic Aberration",
+                    checked = params.removeChromaticAberration,
+                    onCheckedChange = { onChange(params.copy(removeChromaticAberration = it)) },
+                )
+                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 4.dp))
+                OpticsToggleRow(
+                    label = "Enable Lens Corrections",
+                    checked = params.lensCorrection,
+                    onCheckedChange = { onChange(params.copy(lensCorrection = it)) },
+                )
+                return@Column
+            }
+
+            // Light header: 1-tap HDR dynamic range toggle (reference-style style).
+            if (category == EditCategory.Light) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Tone", color = palette.muted, style = MeronaType.labelSmall)
+                    val hdrOn = params.hdr > 0.01f
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (hdrOn) palette.accent.copy(alpha = 0.22f) else palette.surfaceRaised)
+                            .clickable { onChange(params.copy(hdr = if (hdrOn) 0f else 0.45f)) }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = if (hdrOn) "HDR ${(params.hdr * 100).toInt()}%" else "HDR",
+                            color = if (hdrOn) palette.accent else palette.muted,
+                            style = MeronaType.numericSmall,
+                        )
+                    }
+                }
+            }
+
+            // Color sub-tabs (Basic | Color Mix) + B&W pill.
+            if (category == EditCategory.Color) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ColorSubTab.entries.forEach { sub ->
+                            val active = sub == colorSub
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) palette.glassActivePill else Color.Transparent)
+                                    .clickable { onColorSub(sub) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(sub.label, color = if (active) palette.accent else palette.muted, style = MeronaType.labelSmall)
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (params.grayscale) palette.accent.copy(alpha = 0.22f) else palette.surfaceRaised)
+                            .clickable { onChange(params.copy(grayscale = !params.grayscale)) }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    ) {
+                        Text("B&W", color = if (params.grayscale) palette.accent else palette.muted, style = MeronaType.labelSmall)
+                    }
+                }
+                if (colorSub == ColorSubTab.Mix) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        HSL_SWATCHES.forEachIndexed { idx, (name, swatchColor) ->
+                            val active = idx == hslBand
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .then(if (active) Modifier.border(2.5.dp, Color.White, CircleShape) else Modifier)
+                                    .clickable { onHslBand(idx) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Grading band tabs (Shadows | Midtones | Highlights).
+            if (category == EditCategory.Grading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GradingBand.entries.forEach { band ->
+                        val active = band == gradingBand
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.glassActivePill else Color.Transparent)
+                                .clickable { onGradingBand(band) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(band.label, color = if (active) palette.accent else palette.muted, style = MeronaType.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            if (category == EditCategory.Blur) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    BLUR_MODES.forEach { (label, modeId) ->
+                        val active = params.blurMode == modeId
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.glassActivePill else Color.Transparent)
+                                .clickable {
+                                    onChange(
+                                        params.copy(
+                                            blurMode = modeId,
+                                            blur = if (params.blur < 0.05f) 0.45f else params.blur,
+                                        ),
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) palette.accent else palette.muted,
+                                style = MeronaType.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (category == EditCategory.Effects) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    EffectsSubTab.entries.forEach { sub ->
+                        val active = sub == effectsSub
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.glassActivePill else Color.Transparent)
+                                .clickable { onEffectsSub(sub) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = sub.label,
+                                color = if (active) palette.accent else palette.muted,
+                                style = MeronaType.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            fun updateHsl(list: List<Float>, idx: Int, v: Float): List<Float> {
+                val m = MutableList(8) { i -> list.getOrElse(i) { 0f } }
+                m[idx] = v
+                return m
+            }
+
+            val specs: List<RulerSpec> = when (category) {
+                EditCategory.Light -> listOf(
+                    RulerSpec("Exposure", params.exposure, -2f..2f, 0f, { if (abs(it) < 0.005f) "0" else "%+.2f".format(it) }) { p, v -> p.copy(exposure = v) },
+                    RulerSpec("Contrast", params.contrast, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(contrast = v) },
+                    RulerSpec("Highlights", params.highlights, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(highlights = v) },
+                    RulerSpec("Shadows", params.shadows, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(shadows = v) },
+                    RulerSpec("Whites", params.whites, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(whites = v) },
+                    RulerSpec("Blacks", params.blacks, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(blacks = v) },
+                    RulerSpec("HDR", params.hdr, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(hdr = v) },
+                )
+                EditCategory.Color -> when (colorSub) {
+                    ColorSubTab.Basic -> listOf(
+                        RulerSpec("Temp", params.temperature, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(temperature = v) },
+                        RulerSpec("Tint", params.tint, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(tint = v) },
+                        RulerSpec("Vibrance", params.vibrance, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(vibrance = v) },
+                        RulerSpec("Saturation", params.saturation, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(saturation = v) },
+                    )
+                    ColorSubTab.Mix -> {
+                        val bandName = HSL_SWATCHES[hslBand].first
+                        listOf(
+                            RulerSpec("$bandName Hue", params.hslHue.getOrElse(hslBand) { 0f }, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(hslHue = updateHsl(p.hslHue, hslBand, v)) },
+                            RulerSpec("$bandName Sat", params.hslSaturation.getOrElse(hslBand) { 0f }, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(hslSaturation = updateHsl(p.hslSaturation, hslBand, v)) },
+                            RulerSpec("$bandName Lum", params.hslLuminance.getOrElse(hslBand) { 0f }, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(hslLuminance = updateHsl(p.hslLuminance, hslBand, v)) },
+                        )
+                    }
+                    ColorSubTab.Calibration -> listOf(
+                        RulerSpec("Red Hue", params.calRedHue, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(calRedHue = v) },
+                        RulerSpec("Red Sat", params.calRedSat, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(calRedSat = v) },
+                        RulerSpec("Green Hue", params.calGreenHue, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(calGreenHue = v) },
+                        RulerSpec("Green Sat", params.calGreenSat, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(calGreenSat = v) },
+                        RulerSpec("Blue Hue", params.calBlueHue, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(calBlueHue = v) },
+                        RulerSpec("Blue Sat", params.calBlueSat, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(calBlueSat = v) },
+                    )
+                }
+                EditCategory.Grading -> when (gradingBand) {
+                    GradingBand.Shadows -> listOf(
+                        RulerSpec("Shadow Hue", params.splitShadowHue, 0f..360f, 0f, { "%.0f°".format(it) }) { p, v -> p.copy(splitShadowHue = v) },
+                        RulerSpec("Shadow Sat", params.splitShadowSaturation, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(splitShadowSaturation = v) },
+                        RulerSpec("Shadow Lum", params.gradeShadowLuminance, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(gradeShadowLuminance = v) },
+                    )
+                    GradingBand.Midtones -> listOf(
+                        RulerSpec("Midtone Hue", params.gradeMidtoneHue, 0f..360f, 0f, { "%.0f°".format(it) }) { p, v -> p.copy(gradeMidtoneHue = v) },
+                        RulerSpec("Midtone Sat", params.gradeMidtoneSaturation, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(gradeMidtoneSaturation = v) },
+                        RulerSpec("Midtone Lum", params.gradeMidtoneLuminance, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(gradeMidtoneLuminance = v) },
+                    )
+                    GradingBand.Highlights -> listOf(
+                        RulerSpec("Highlight Hue", params.splitHighlightHue, 0f..360f, 0f, { "%.0f°".format(it) }) { p, v -> p.copy(splitHighlightHue = v) },
+                        RulerSpec("Highlight Sat", params.splitHighlightSaturation, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(splitHighlightSaturation = v) },
+                        RulerSpec("Highlight Lum", params.gradeHighlightLuminance, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(gradeHighlightLuminance = v) },
+                    )
+                }
+                EditCategory.Blur -> buildList {
+                    add(RulerSpec("Blur Amount", params.blur, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(blur = v) })
+                    if (params.blurMode == 1u || params.blurMode == 2u) {
+                        add(RulerSpec("Focus Size", params.blurInner, 0.06f..0.65f, 0.22f, { "%.0f".format(it * 100) }) { p, v ->
+                            p.copy(blurInner = v, blurOuter = p.blurOuter.coerceAtLeast(v + 0.06f))
+                        })
+                        add(RulerSpec("Transition", params.blurOuter, 0.14f..0.95f, 0.52f, { "%.0f".format(it * 100) }) { p, v ->
+                            p.copy(blurOuter = v.coerceAtLeast(p.blurInner + 0.06f))
+                        })
+                    }
+                }
+                EditCategory.Effects -> when (effectsSub) {
+                    EffectsSubTab.General -> listOf(
+                        RulerSpec("Texture", params.texture, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(texture = v) },
+                        RulerSpec("Clarity", params.clarity, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(clarity = v) },
+                        RulerSpec("Dehaze", params.dehaze, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(dehaze = v) },
+                    )
+                    EffectsSubTab.Vignette -> listOf(
+                        RulerSpec("Vignette", params.vignette, -1f..1f, 0f, { "%+.0f".format(it * 100) }) { p, v -> p.copy(vignette = v) },
+                    )
+                    EffectsSubTab.Grain -> listOf(
+                        RulerSpec("Amount", params.grain, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(grain = v) },
+                        RulerSpec("Size", params.grainSize, 0f..1f, 0.25f, { "%.0f".format(it * 100) }) { p, v -> p.copy(grainSize = v) },
+                        RulerSpec("Roughness", params.grainRoughness, 0f..1f, 0.5f, { "%.0f".format(it * 100) }) { p, v -> p.copy(grainRoughness = v) },
+                    )
+                    EffectsSubTab.Glow -> listOf(
+                        RulerSpec("Amount", params.glow, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(glow = v) },
+                    )
+                }
+                EditCategory.Detail -> listOf(
+                    RulerSpec("Sharpening", params.sharpening, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(sharpening = v) },
+                    RulerSpec("Noise Reduction", params.noiseReduction, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(noiseReduction = v) },
+                    RulerSpec("Color Noise", params.colorNoiseReduction, 0f..1f, 0f, { "%.0f".format(it * 100) }) { p, v -> p.copy(colorNoiseReduction = v) },
+                )
+                else -> emptyList()
+            }
+
+            if (category == EditCategory.Effects && effectsSub == EffectsSubTab.Glow) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) {
+                    items(GLOW_STYLES.indices.toList()) { idx ->
+                        val active = params.glowStyle.toInt() == idx
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.surfaceRaised)
+                                .clickable { onChange(params.copy(glowStyle = idx.toUInt())) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = GLOW_STYLES[idx],
+                                color = if (active) palette.accent else palette.muted,
+                                style = MeronaType.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (specs.size > 1) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) {
+                    items(specs.indices.toList()) { idx ->
+                        val spec = specs[idx]
+                        val active = idx == selectedParamIndex.coerceIn(0, specs.lastIndex)
+                        val modified = abs(spec.value - spec.defaultValue) > 0.005f
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.glassActivePill else Color.Transparent)
+                                .clickable { onSelectParam(idx) }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = spec.label,
+                                color = if (active) palette.text else palette.muted,
+                                style = MeronaType.labelSmall,
+                            )
+                            if (modified) {
+                                Box(Modifier.size(5.dp).clip(CircleShape).background(palette.accent))
+                            }
+                        }
+                    }
+                }
+            }
+
+            val currentSpec = specs.getOrNull(selectedParamIndex.coerceIn(0, (specs.size - 1).coerceAtLeast(0)))
+            if (currentSpec != null) {
+                RulerSlider(
+                    label = currentSpec.label,
+                    value = currentSpec.value,
+                    range = currentSpec.range,
+                    defaultValue = currentSpec.defaultValue,
+                    display = currentSpec.display,
+                    onDragging = onDragging,
+                    onChange = { v -> onChange(currentSpec.apply(params, v)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpticsToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val palette = MeronaColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, color = palette.text, style = MeronaType.body)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = palette.onAccent,
+                checkedTrackColor = palette.accent,
+                uncheckedThumbColor = palette.text,
+                uncheckedTrackColor = palette.surfaceRaised,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun EditCategoryBar(
+    selected: EditCategory,
+    params: EditParams,
+    onSelect: (EditCategory) -> Unit,
+) {
+    val palette = MeronaColors
+    fun hasEdits(cat: EditCategory): Boolean = when (cat) {
+        EditCategory.Light -> abs(params.exposure) > 0.005f || abs(params.contrast) > 0.005f ||
+            abs(params.highlights) > 0.005f || abs(params.shadows) > 0.005f ||
+            abs(params.whites) > 0.005f || abs(params.blacks) > 0.005f ||
+            params.hdr > 0.005f
+        EditCategory.Curve -> params.curveX.isNotEmpty() || params.curveRedX.isNotEmpty() ||
+            params.curveGreenX.isNotEmpty() || params.curveBlueX.isNotEmpty()
+        EditCategory.Color -> abs(params.temperature) > 0.005f || abs(params.tint) > 0.005f ||
+            abs(params.vibrance) > 0.005f || abs(params.saturation) > 0.005f || params.grayscale ||
+            params.hslHue.any { abs(it) > 0.005f } || params.hslSaturation.any { abs(it) > 0.005f } ||
+            params.hslLuminance.any { abs(it) > 0.005f } ||
+            abs(params.calRedHue) > 0.005f || abs(params.calRedSat) > 0.005f ||
+            abs(params.calGreenHue) > 0.005f || abs(params.calGreenSat) > 0.005f ||
+            abs(params.calBlueHue) > 0.005f || abs(params.calBlueSat) > 0.005f
+        EditCategory.Grading -> params.splitShadowSaturation > 0.005f || params.gradeMidtoneSaturation > 0.005f ||
+            params.splitHighlightSaturation > 0.005f || abs(params.gradeShadowLuminance) > 0.005f ||
+            abs(params.gradeMidtoneLuminance) > 0.005f || abs(params.gradeHighlightLuminance) > 0.005f
+        EditCategory.Blur -> params.blur > 0.005f
+        EditCategory.Effects -> abs(params.texture) > 0.005f || abs(params.clarity) > 0.005f ||
+            abs(params.dehaze) > 0.005f || abs(params.vignette) > 0.005f ||
+            params.grain > 0.005f || params.glow > 0.005f
+        EditCategory.Detail -> params.sharpening > 0.005f || params.noiseReduction > 0.005f ||
+            params.colorNoiseReduction > 0.005f
+        EditCategory.Optics -> params.removeChromaticAberration || params.lensCorrection
+    }
+
+    LiquidGlass(Modifier.fillMaxWidth(), corner = 22.dp) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(EditCategory.entries) { cat ->
+                val active = cat == selected
+                val edited = hasEdits(cat)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 58.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (active) palette.glassActivePill else Color.Transparent)
+                        .clickable { onSelect(cat) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = cat.icon,
+                        contentDescription = cat.label,
+                        tint = if (active) palette.accent else palette.text,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Text(
+                        text = cat.label,
+                        color = if (active) palette.accent else palette.muted,
+                        style = MeronaType.labelSmall,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    if (edited) {
+                        Spacer(Modifier.height(2.dp))
+                        Box(Modifier.size(4.dp).clip(CircleShape).background(palette.accent))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Preset picker strip with All / Presets / Imported tabs + live image previews. */
+@Composable
+private fun PresetThumbnailRow(
+    presets: List<Preset>,
+    thumbs: List<ImageBitmap?>,
+    current: String,
+    activeTab: PresetFilterTab,
+    onTab: (PresetFilterTab) -> Unit,
+    onSelect: (Preset) -> Unit,
+) {
+    val palette = MeronaColors
+    val filtered: List<Pair<Int, Preset>> = presets.mapIndexedNotNull { idx, p ->
+        val keep = when (activeTab) {
+            PresetFilterTab.All -> true
+            PresetFilterTab.Presets -> p.storedFileName == null
+            PresetFilterTab.Imported -> p.storedFileName != null
+        }
+        if (keep) idx to p else null
+    }
+
+    LiquidGlass(Modifier.fillMaxWidth(), corner = 24.dp, tint = Color(0xCC141418)) {
+        Column(Modifier.padding(top = 8.dp, bottom = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PresetFilterTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) palette.glassActivePill else Color.Transparent)
+                            .clickable { onTab(tab) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = tab.label,
+                            color = if (selected) palette.accent else palette.muted,
+                            style = MeronaType.labelSmall,
+                        )
+                    }
+                }
+            }
+            if (filtered.isEmpty()) {
+                Text(
+                    text = "No imported presets yet — import from Filters tab",
+                    color = palette.muted,
+                    style = MeronaType.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 22.dp),
+                )
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(filtered, key = { (idx, p) -> "$idx-${p.name}" }) { (index, preset) ->
+                        val active = preset.name == current
+                        val thumb = thumbs.getOrNull(index)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(66.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelect(preset) }
+                                .padding(bottom = 2.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.surfaceRaised)
+                                    .then(
+                                        if (active) Modifier.border(2.dp, palette.accent, RoundedCornerShape(10.dp))
+                                        else Modifier.border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb,
+                                        contentDescription = preset.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.name,
+                                color = if (active) palette.accent else palette.text,
+                                style = MeronaType.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun saveDngToDownloads(context: Context, presetName: String, bytes: ByteArray): String {
+    val safeName = presetName.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "merona-preset" }
+    val fileName = "$safeName-${System.currentTimeMillis() % 10000}.dng"
+    val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+        put(MediaStore.Downloads.MIME_TYPE, "image/x-adobe-dng")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/Merona")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+    }
+    val resolver = context.contentResolver
+    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: error("MediaStore refused DNG insert")
+    resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Could not write DNG")
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        values.clear()
+        values.put(MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+    }
+    return fileName
+}
+
+@Composable
+private fun MenuItem(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val palette = MeronaColors
+    Text(
+        text = label,
+        color = if (enabled) palette.text else palette.subtle,
+        style = MeronaType.body,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 46.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    )
+}
+
+@Composable
+private fun ToolButton(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    soon: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = MeronaColors
+    val color = when {
+        soon -> palette.subtle
+        active -> palette.accent
+        else -> palette.text
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 52.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (active) palette.glassActivePill else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            color = if (active) palette.accent else if (soon) palette.subtle else palette.muted,
+            style = MeronaType.labelSmall,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun AspectRow(
+    selectedLabel: String,
+    isModified: Boolean,
+    onReset: () -> Unit,
+    onPick: (String, Float?) -> Unit,
+) {
+    val palette = MeronaColors
+    val ratios: List<Pair<String, Float?>> = listOf(
+        "Free" to null,
+        "Original" to 0f,
+        "1:1" to 1f,
+        "4:5" to 0.8f,
+        "5:4" to 1.25f,
+        "3:4" to 0.75f,
+        "4:3" to 4f / 3f,
+        "2:3" to 2f / 3f,
+        "3:2" to 3f / 2f,
+        "9:16" to 9f / 16f,
+        "16:9" to 16f / 9f,
+    )
+    LiquidGlass(Modifier.fillMaxWidth(), corner = 22.dp) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isModified) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent.copy(alpha = 0.18f))
+                            .clickable(onClick = onReset)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Reset", color = palette.accent, style = MeronaType.labelSmall)
+                    }
+                }
+            }
+            items(ratios) { (label, value) ->
+                val active = label == selectedLabel
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(CircleShape)
+                        .background(if (active) palette.glassActivePill else Color.Transparent)
+                        .clickable { onPick(label, value) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) palette.accent else palette.muted,
+                        style = if (label.contains(':')) MeronaType.numericSmall else MeronaType.labelSmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun saveEditedThumbnail(context: Context, photoName: String, bitmap: Bitmap) {
+    val dir = File(context.filesDir, "thumbs").apply { mkdirs() }
+    val maxEdge = 480
+    val longest = maxOf(bitmap.width, bitmap.height)
+    val scaled = if (longest > maxEdge) {
+        val scale = maxEdge.toFloat() / longest.toFloat()
+        Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
+    } else {
+        bitmap
+    }
+    File(dir, "$photoName.jpg").outputStream().use {
+        scaled.compress(Bitmap.CompressFormat.JPEG, 88, it)
+    }
+}
+
+private fun snapshotOf(
+    name: String,
+    params: EditParams,
+    cropX: Float,
+    cropY: Float,
+    cropW: Float,
+    cropH: Float,
+    angle: Float,
+    flipH: Boolean = false,
+    flipV: Boolean = false,
+) = EditSnapshot(
+    presetName = name,
+    params = params,
+    cropX = cropX,
+    cropY = cropY,
+    cropWidth = cropW,
+    cropHeight = cropH,
+    cropAngle = angle,
+    cropFlipH = flipH,
+    cropFlipV = flipV,
+)
+
+private fun renderBitmap(image: Image, params: EditParams): Bitmap {
+    val bytes = imageRender(image, params)
+    val w = image.width().toInt()
+    val h = image.height().toInt()
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+    return bitmap
+}
+
+private fun renderFullRes(
+    context: Context,
+    photo: GalleryPhoto?,
+    params: EditParams,
+    cropX: Float,
+    cropY: Float,
+    cropW: Float,
+    cropH: Float,
+    angle: Float,
+    quarterTurns: Int,
+    flipH: Boolean = false,
+    flipV: Boolean = false,
+    maxEdge: Int = EXPORT_MAX,
+): Bitmap {
+    var img = BitmapLoader.openWorkingImage(
+        context = context,
+        uri = photo?.uri,
+        decodeMaxEdge = maxEdge,
+        workingMaxDim = maxEdge.toUInt(),
+    ).image
+    if (quarterTurns % 4 != 0) img = imageRotate90(img, (quarterTurns % 4).toUInt())
+    if (flipH || flipV) img = imageFlip(img, flipH, flipV)
+    val cropped = imageCrop(img, cropX, cropY, cropW, cropH, angle)
+    return renderBitmap(cropped, params)
+}

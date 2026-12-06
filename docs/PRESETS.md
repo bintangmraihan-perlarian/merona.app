@@ -44,7 +44,7 @@ Presets can carry gradient or radial masks:
 
 Merona detects them, applies the **global** settings, and flags the import as "contains local
 adjustments (applied globally only)". Mask geometry authored on one photo is meaningless on
-another, so this is intentional rather than a silent approximation.
+another, so this is expected.
 
 ## Look profiles
 
@@ -63,15 +63,15 @@ Third-party presets that spell these names differently are matched by suffix, so
 
 Merona writes two artefacts:
 
-1. **`.xmp`** — a standard packet with the modelled fields and all four tone curves.
-2. **DNG carrier** — a small neutral holder image with the XMP packet in TIFF tag 700. This is the
+1. **`.xmp`**: a standard packet with the modelled fields and all four tone curves.
+2. **DNG carrier**: a small neutral holder image with the XMP packet in TIFF tag 700. This is the
    container shape commercial mobile preset packs use, and the one the reference mobile editor
    accepts.
 
 Export is preset-level: the settings are preserved, but the receiving editor applies its own
 rendering. No edit round-trip is claimed.
 
-## Deliberately not supported
+## Not supported
 
 - DRM-protected or encrypted preset packs. Merona only reads ordinary, unencrypted files the user
   already owns.

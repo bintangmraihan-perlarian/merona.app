@@ -4,9 +4,9 @@ Merona's colour work is measured against **the reference editor**: a commercial 
 editor whose presets Merona imports. The product name is omitted from this repository for
 trademark reasons; the methodology and numbers do not depend on it.
 
-The goal is measurable parity, not "looks about right". Ground truth is the reference editor's
+The goal is measurable parity. Ground truth is the reference editor's
 export of the same photo with the same preset and no other edits. Merona renders the same pair
-through the real `core::image_render` pipeline, and every operator change is scored.
+through the actual `core::image_render` pipeline, and every operator change is scored.
 
 ## Corpus
 
@@ -25,7 +25,7 @@ through the real `core::image_render` pipeline, and every operator change is sco
   | Mono 400 | high-contrast black and white |
   | Vivid 50 | saturated slide film |
 
-- **210 pairs** (30 × 7). The corpus is not redistributed with this repository; the harness in
+- **210 pairs** (30 x 7). The corpus is not redistributed with this repository; the harness in
   `tools/color_bench/` expects a local directory with `samples/`, `presets/`, and
   `reference_exports/<preset>/`.
 
@@ -43,7 +43,7 @@ through the real `core::image_render` pipeline, and every operator change is sco
    delta below. A change does not ship if it improves the mean but regresses a band that was
    already matched.
 
-## Current result — 0.8.37
+## Current result: 0.8.37
 
 | preset | mean ΔE2000 | median | P90 |
 |---|---:|---:|---:|
@@ -100,7 +100,7 @@ it beat the previous state on the mean without a regression that was not explici
 | 5 | 0.8.24 | tone-response calibration: contrast/whites/highlights, curve order, vivid curve, dehaze/grading, tone-weighted grain | 4.192 |
 | 6 | 0.8.25 | profile calibration: 70/30 gamut blend, standard + vivid hue correction, warm-hue saturation | 4.043 |
 | 7 | 0.8.26 | baseline-profile hue calibration + standard-profile yellow term | 4.015 |
-| 8 | 0.8.27 | scene-contrast–adaptive shadows for high-dynamic-range frames | 3.949 |
+| 8 | 0.8.27 | scene-contrast-adaptive shadows for high-dynamic-range frames | 3.949 |
 | 9 | 0.8.28 | narrow shadow mask below 0.35 luma | 3.926 |
 | 10 | 0.8.29 | point-curve white-end release above 0.80 | 3.922 |
 | 11 | 0.8.30 | black-and-white mixer (`crs:GrayMixer*`) | 3.857 |
@@ -110,9 +110,9 @@ it beat the previous state on the mean without a regression that was not explici
 | 15 | 0.8.34 | HSL band weights normalised to a partition of unity; saturation and positive-luminance refit | 3.165 |
 | 16 | 0.8.35 | sharpening calibrated from an isolation pair; colour grading rebuilt | 3.162 |
 | 17 | 0.8.36 | clarity rebuilt as a broad local-contrast operator; dehaze black offset | 3.162 |
-| 18 | 0.8.37 | point-curve interpolation → monotone cubic (Fritsch–Carlson) | **3.145** |
+| 18 | 0.8.37 | point-curve interpolation → monotone cubic (Fritsch-Carlson) | **3.145** |
 
-## What the work established
+## Findings
 
 - **Tone was the largest lever, not hue.** Matching candidate luma before measuring colour moved the
   analysis pass from 5.49 to 3.45 ΔE; lifestyle looks improved by more than a point.
@@ -120,10 +120,10 @@ it beat the previous state on the mean without a regression that was not explici
   a per-preset correction would reach 4.58. The general fix has to be a local tone operator.
 - **Operator-by-operator refits do not survive composition.** Shadows, highlights, whites, blacks,
   contrast, HSL luminance, HSL saturation and HSL band centres were each fitted against isolation
-  exports. Several improved their own pair by 0.3–0.9 ΔE and then cost 0.1–1.2 ΔE on the 210. The
+  exports. Several improved their own pair by 0.3-0.9 ΔE and then cost 0.1-1.2 ΔE on the 210. The
   pipeline sits at a joint optimum: a change that is more faithful in isolation can expose an
   over-saturation elsewhere.
-- **The HSL operators are individually faithful** (1.7–4.3 ΔE against their own isolation pairs),
+- **The HSL operators are individually faithful** (1.7-4.3 ΔE against their own isolation pairs),
   but moving the green band centre 88° → 77° still costs +0.036 on the 210. The residual is slider
   interaction, not the shape of one slider.
 - **Global colour maps are closed.** Global chroma, hue rotation, eight-band chroma, a polynomial
@@ -170,5 +170,5 @@ The corpus is not included (size and licensing). To reproduce:
   a replacement.
 - The corpus is 30 photos; it cannot resolve differences below about 0.06 ΔE on a 56-pair subset.
   Final decisions used the full 210.
-- Exact reproduction of a commercial editor's adaptive tone map is not claimed. The measured gap is
-  the honest one.
+- Exact reproduction of a commercial editor's adaptive tone map is not claimed.
+

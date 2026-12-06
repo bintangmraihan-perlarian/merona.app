@@ -93,7 +93,7 @@ object BitmapLoader {
 
     /**
      * Converts a Gainmap bitmap to RGBA8 bytes. Most Android Ultra HDR gain maps are
-     * single-channel ALPHA_8 — drawing ALPHA_8 onto a Canvas leaves RGB = 0, so we
+     * single-channel ALPHA_8. Drawing ALPHA_8 onto a Canvas leaves RGB = 0, so we
      * expand ALPHA_8 bytes directly into (v, v, v, 255) RGBA!
      */
     private fun extractGainmapRgba(gmBmp: Bitmap): ByteArray {

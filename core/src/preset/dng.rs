@@ -2,7 +2,7 @@
 //!
 //! The reference editor cannot import `.xmp`, so commercial preset packs ship a
 //! throwaway DNG (~184×256 JPEG) whose metadata carries the real preset. This
-//! reader does not decode the image at all — only the TIFF directory walk needed
+//! reader does not decode the image at all, only the TIFF directory walk needed
 //! to find that packet.
 
 use super::{xmp, Preset};
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(from_dng.get_f32("Highlights2012"), Some(-35.0));
         assert_eq!(from_dng.get_f32("Blacks2012"), Some(40.0));
         assert!(from_dng.attributes.len() >= from_xmp.attributes.len());
-        // Compare the *look* — every numeric adjustment — not the container
+        // Compare the *look* (every numeric adjustment), not the container
         // metadata (profile, preset type, UUID), which differs by design: the DNG
         // rewrites CameraProfile to "Embedded".
         let mut compared = 0;

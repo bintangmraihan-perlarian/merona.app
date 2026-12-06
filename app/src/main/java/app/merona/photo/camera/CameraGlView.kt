@@ -19,8 +19,8 @@ import javax.microedition.khronos.opengles.GL10
  *
  * Samples Camera2's external OES SurfaceTexture at full native resolution (60/120 fps)
  * and applies the exact 17×17×17 3D LUT baked by merona-core's WGSL pipeline via hardware
- * trilinear `sampler3D` lookup — guaranteeing true viewfinder-to-capture parity on every
- * Android OEM (Android OEMs, API 29–36).
+ * trilinear `sampler3D` lookup, guaranteeing true viewfinder-to-capture parity on every
+ * Android OEMs (API 29-36).
  */
 class CameraGlView(
     context: Context,

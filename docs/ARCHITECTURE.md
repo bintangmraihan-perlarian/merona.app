@@ -1,6 +1,6 @@
 # Architecture
 
-Merona is two layers with one hard boundary.
+Merona has two layers and one boundary.
 
 ```
 ┌───────────────────────────────┐
@@ -23,8 +23,8 @@ Merona is two layers with one hard boundary.
    "leave the user's value alone", and unknown parameters survive a round trip.
 4. **Linear light, f32.** The working image is linear-light RGB f32. 8-bit sRGB intermediates are
    not acceptable for the edit pipeline; conversion happens once at the end.
-5. **No silent loss.** If an imported preset contains something Merona cannot apply (for example
-   local masks), the import succeeds globally and surfaces a warning.
+5. **Imports keep their settings.** If an imported preset contains something Merona cannot apply
+   (for example local masks), the import succeeds globally and surfaces a warning.
 
 ## The render pipeline
 
@@ -48,8 +48,8 @@ the 2560 px preview and a full-resolution export.
 ### Working space
 
 - Linear-light f32, ProPhoto-style primaries (a wide gamut that contains the film looks).
-- A display-sRGB intermediate is used deliberately for per-channel curves and grading, because the
-  reference pipeline applies those in display space.
+- A display-sRGB intermediate is used for per-channel curves and grading, because the reference
+  pipeline applies those in display space.
 - The final encode is sRGB. Gamut mapping is luminance-preserving; it does not clip saturated
   colours to white.
 
@@ -63,7 +63,7 @@ Merona targets **preset-level** interoperability:
 - detect local adjustments and apply the globals only, with a warning;
 - export `.xmp` and a DNG carrier that the reference mobile editor imports.
 
-It does **not** claim image + edit round-trip or byte-identical rendering. See
+It does not claim an image and edit round-trip, or byte-identical rendering. See
 [PRESETS.md](PRESETS.md).
 
 ## Export

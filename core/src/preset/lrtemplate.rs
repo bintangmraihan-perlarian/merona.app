@@ -1,8 +1,8 @@
-//! Reader for legacy `.lrtemplate` presets (the legacy 4–7 era).
+//! Reader for legacy `.lrtemplate` presets (the legacy 4-7 era).
 //!
 //! The file is a Lua table literal: `s = { id = "", value = { settings = { … } } }`.
 //! Values inside `settings` use the same names as the modern XMP packet, which is
-//! what makes this small parser enough — we read the scalars and note the presence
+//! what makes this small parser enough: we read the scalars and note the presence
 //! of the mask tables, whose geometry cannot be reused on another photo.
 
 use super::Preset;

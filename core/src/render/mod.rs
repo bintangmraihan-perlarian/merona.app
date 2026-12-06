@@ -1,7 +1,7 @@
 //! GPU render pipeline (wgpu).
 //!
 //! One fragment pass: sample the linear image, apply tone/colour, encode to sRGB.
-//! Offscreen on purpose for now — the result is read back as RGBA8 and shown in
+//! Offscreen on purpose for now. The result is read back as RGBA8 and shown in
 //! Compose. A SurfaceView/texture path is the next step when interaction needs
 //! to avoid the readback.
 
@@ -387,7 +387,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let luma = dot(c, LUMA);
     let toe_anchor = smoothstep(0.015, 0.16, luma);
     // PV2012 is scene-adaptive: on a high-dynamic-range frame (bright sky over a dark subject)
-    // Shadows acts across a broad plateau — measured on the backlit pagoda frame the effective
+    // Shadows acts across a broad plateau. Measured on the backlit pagoda frame the effective
     // mask is ~1.0 from 0 to 0.5, ~0.9 at 0.2 and ~0.4 at 0.75 with gain ~0.75. An evenly lit
     // frame keeps the narrow toe mask. Select by scene contrast (sceneStd); the clean-reference
     // benchmark showed the old 0.24..0.36 switch fired on too many ordinary frames and flattened
@@ -493,7 +493,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     // a 52 deg half-width, so a plain sum applied ~1.7x the declared slider in the warm
     // region, ~1.1x in the cool region and almost nothing in the green->aqua gap. That was
     // exactly the benchmark residual: warm hues rendered over-saturated and cool ones under
-    // (the vivid preset blue +9.2 chroma, the fine preset orange -4.2). the reference editor attributes each hue
+    // (the vivid preset blue +9.2 chroma, the fine preset orange -4.2). The reference editor attributes each hue
     // across its neighbouring bands, i.e. a weighted average.
     var bw = array<f32, 8>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     var bwsum = 0.0;
@@ -805,7 +805,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     // 15d. Look profile. Tested directly: two exports of the same JPEG, one with the the vivid preset
     //      preset's <crs:Look crs:Name="the vivid profile"> block and one with that block deleted, are
     //      tone-identical (means match to 0.01/255, differences are JPEG noise). the reference editor
-    //      Mobile ignores the Look on JPEGs — the vivid profile/Color/Monochrome are raw camera
+    //      Mobile ignores the Look on JPEGs: the vivid profile/Color/Monochrome are raw camera
     //      profiles and the Profile picker only offers Color/Monochrome for a JPEG. So there is
     //      deliberately no Vivid stage here; the vivid preset's darkness is the negative-Shadows operator
     //      above. The mild top-end roll below is a small measured profile contrast for presets

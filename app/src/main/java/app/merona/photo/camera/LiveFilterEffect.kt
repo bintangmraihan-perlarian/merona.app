@@ -11,7 +11,7 @@ import kotlin.math.pow
 
 /**
  * Hardware-accelerated 60/120 FPS live camera filter applied directly to TextureView
- * via Android RenderEffect (AGSL RuntimeShader on API 33+, ColorMatrix on API 31–32).
+ * via Android RenderEffect (AGSL RuntimeShader on API 33+, ColorMatrix on API 31-32).
  *
  * Eliminates CPU getBitmap() readback and 480px downscaling completely, keeping
  * full native viewfinder sharpness and frame rate.

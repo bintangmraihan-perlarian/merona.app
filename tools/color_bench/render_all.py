@@ -58,7 +58,7 @@ def main() -> None:
         choices=("preset", "export"),
         default="preset",
         help="where to read the edit settings from: the preset XMP (product path) or the "
-        "the reference editor export's embedded XMP (renderer fidelity path)",
+        "reference-editor export's embedded XMP (renderer fidelity path)",
     )
     args = ap.parse_args()
 

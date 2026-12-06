@@ -152,7 +152,7 @@ fun MeronaApp() {
                     val bytes = readPresetBytes(context, uri)
                         ?: error("Could not read $name")
                     val parsed = uniffi.merona_core.presetImport(name, bytes)
-                    // Normalize to compact XMP (~5 KB) so importing an 8–50 MB the reference editor DNG
+                    // Normalize to compact XMP (~5 KB) so importing an 8-50 MB reference-editor DNG
                     // doesn't bloat storage or slow down future preset loads.
                     val storedBytes = runCatching {
                         uniffi.merona_core.presetImportToXmp(name, bytes).toByteArray(Charsets.UTF_8)
@@ -533,7 +533,7 @@ private fun writeEdited(context: Context, photos: List<GalleryPhoto>) {
 
 /**
  * Opens an unredacted InputStream for [uri]. On Android 10+, MediaStore redacts GPS-bearing
- * EXIF/XMP blocks (zero-filling TIFF Tag 700 in the reference editor DNGs) unless the app holds
+ * EXIF/XMP blocks (zero-filling TIFF Tag 700 in reference-editor DNGs) unless the app holds
  * ACCESS_MEDIA_LOCATION and requests the original URI via MediaStore.setRequireOriginal().
  */
 private fun openUnredactedPresetStream(context: Context, uri: Uri): java.io.InputStream? {
@@ -556,8 +556,8 @@ private fun openUnredactedPresetStream(context: Context, uri: Uri): java.io.Inpu
 
 /**
  * Reads a preset file from [uri]. For large DNG files (> 512 KB), tries the first 512 KB
- * header slice first (the reference editor DNGs store Tag 700 XMP near offset ~700), avoiding loading
- * a 10–50 MB RAW photo into RAM; falls back to full read if Tag 700 sits later in the file.
+ * header slice first (reference-editor DNGs store Tag 700 XMP near offset ~700), avoiding loading
+ * a 10-50 MB RAW photo into RAM; falls back to full read if Tag 700 sits later in the file.
  */
 private fun readPresetBytes(context: Context, uri: Uri): ByteArray? {
     val head = openUnredactedPresetStream(context, uri)?.use { input ->

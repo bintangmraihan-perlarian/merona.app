@@ -1,8 +1,8 @@
 # Merona
 
-**Merona** — Indonesian for *colourful* — is a film-inspired camera and darkroom for Android.
-Import presets, develop photos with a real GPU pipeline, and export presets that the reference
-mobile editor can open again.
+Merona (Indonesian for colourful) is a camera and photo editor for Android. It imports presets,
+develops photos with a GPU pipeline, and exports presets that the reference mobile editor can
+import.
 
 <p>
   <img alt="Android 16+" src="https://img.shields.io/badge/Android-16%2B-3DDC84?logo=android&logoColor=white">
@@ -12,10 +12,6 @@ mobile editor can open again.
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
-
-Merona is not a filter app that stamps a look on top of a photo. The preset is parsed into a typed
-edit graph and rendered through the same linear-light pipeline the camera uses, so the file you
-import is the file you edit. The engine is Rust + wgpu; the UI is Kotlin + Compose.
 
 ![Merona editor](docs/shots/editor.jpg)
 
@@ -29,42 +25,41 @@ import is the file you edit. The engine is Rust + wgpu; the UI is Kotlin + Compo
   </tr>
 </table>
 
-## What it does
+## Features
 
-- **Preset import** — `.xmp`, DNG-wrapped XMP, and legacy `.lrtemplate`. Global adjustments are
-  applied; presets that carry local masks are imported globally and flagged, because mask geometry
-  authored on one photo does not transfer to another.
-- **Preset export** — a standard `.xmp` packet plus a DNG carrier, the two formats the reference
-  mobile editor accepts.
-- **Full develop tools** — exposure, contrast, highlights, shadows, whites, blacks, HDR; master and
-  per-channel tone curves; white balance, vibrance, saturation, eight-band HSL, colour grading and
-  camera calibration; texture, clarity, dehaze, grain, vignette, sharpening and noise reduction;
-  four blur modes; crop, rotate and flip.
-- **Non-destructive library** — sidecars, undo/redo, hold-to-compare, copy/paste edits, preset
-  strength 0–200 %, save-as-preset, batch export and an optional film border.
-- **Camera** — photo, video and pro modes; multi-lens zoom; EV, shutter, ISO, white balance and
-  focus; live GPU preset preview in the viewfinder.
+- Preset import: `.xmp`, DNG-wrapped XMP, and legacy `.lrtemplate`. Global adjustments are applied.
+  Presets with local masks are imported globally and flagged, because mask geometry authored on
+  one photo does not transfer to another.
+- Preset export: a standard `.xmp` packet plus a DNG carrier.
+- Editing: exposure, contrast, highlights, shadows, whites, and blacks; HDR; master and
+  per-channel tone curves; white balance, vibrance, saturation, eight-band HSL, colour grading,
+  and camera calibration; texture, clarity, dehaze, grain, vignette, sharpening, and noise
+  reduction; four blur modes; crop, rotate, and flip.
+- Library: sidecars, undo and redo, hold to compare, copy and paste edits, preset strength from
+  0 to 200 percent, save as preset, batch export, and an optional film border.
+- Camera: photo, video, and pro modes; multi-lens zoom; EV, shutter, ISO, white balance, and
+  focus; live preset preview in the viewfinder.
 
 ## Preset compatibility
 
-Merona targets **preset-level** interoperability, not edit round-trips:
+Merona targets preset-level interoperability, not edit round-trips.
 
 | direction | what is supported |
 |---|---|
 | import | `.xmp`, DNG-wrapped XMP, `.lrtemplate`; global settings, curves, HSL, grading, grain, optics |
 | import limits | local masks are detected and flagged, then applied as global settings only |
 | export | `.xmp` and a DNG carrier that the reference mobile editor imports |
-| not claimed | image + edit round-trip, or byte-identical rendering |
+| not claimed | image and edit round-trip, or byte-identical rendering |
 
 Merona is not affiliated with, endorsed by, or sponsored by any camera, film, or software vendor.
-Format names (XMP, DNG) and the `crs:` namespace are interoperability identifiers; product names
-are otherwise omitted from this repository.
+XMP and DNG are format names. The `crs:` namespace is an interoperability identifier. Product
+names are otherwise omitted from this repository.
 
-## Measured colour parity
+## Colour benchmark
 
-Ground truth is the reference editor's own export of the same photo with the same preset and no
-other edits. The current build is scored on **30 photos × 7 film-style presets = 210 pairs**, at
-960 px on the long edge, with CIEDE2000.
+Ground truth is the reference editor's export of the same photo with the same preset and no other
+edits. The current build is scored on 30 photos and 7 film-style presets (210 pairs) at 960 px on
+the long edge with CIEDE2000.
 
 | preset | mean ΔE2000 |
 |---|---:|
@@ -77,12 +72,12 @@ other edits. The current build is scored on **30 photos × 7 film-style presets 
 | Vivid 50 | 4.85 |
 | **all 210** | **3.15** |
 
-Four of the seven presets are under 3.0. The residual is concentrated in the two most extreme
-creative looks and in saturated colour; it is not a metric artefact — CAM16-UCS ranks the presets
-identically and ΔE ITP agrees (see [the benchmark](docs/BENCHMARK.md)).
+Four of the seven presets are under 3.0. The remaining error is concentrated in the two most
+extreme looks and in saturated colour. CAM16-UCS ranks the presets in the same order and ΔE ITP
+agrees, so the gap is not caused by the metric.
 
-This is a parity measurement, not a claim of exactness. Host render vs a real device export is
-ΔE **0.71** / MAE **0.86 / 255**, which is the noise floor for any on-device claim.
+Host render against a real device export is ΔE 0.71 and MAE 0.86/255. This is the noise floor for
+on-device claims.
 
 ## Build
 
@@ -101,44 +96,46 @@ export ANDROID_HOME=/path/to/android-sdk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The Gradle build runs, in order: host `cargo build` → UniFFI Kotlin bindings → `cargo ndk` for
-`arm64-v8a` and `x86_64` → APK.
+The Gradle build runs the host `cargo build`, generates the UniFFI Kotlin bindings, cross-compiles
+the Rust core for `arm64-v8a` and `x86_64` with `cargo ndk`, and packages the APK.
 
 Core alone:
 
 ```sh
 cd core
 cargo test
-cargo build --release --example bench   # host renderer used by the benchmark
+cargo build --release --example bench
 ```
+
+The `bench` example is the host renderer used by the colour benchmark.
 
 ## Architecture
 
 ```
-core/   Rust + wgpu. Preset parsing, image maths, the edit graph. No Android imports.
-app/    Kotlin + Compose. Screens, gestures, camera plumbing. No pixel maths.
+core/   Rust and wgpu. Preset parsing, image maths, the edit graph. No Android imports.
+app/    Kotlin and Compose. Screens, gestures, camera plumbing. No pixel maths.
 docs/   Benchmark, architecture, preset formats, design language.
-tools/  Host benchmark harness (optional; the image corpus is not included).
+tools/  Host benchmark harness. The image corpus is not included.
 ```
 
 The boundary is UniFFI. Anything that touches pixels lives in `core/`, even when it would be
-20 lines shorter in Kotlin. The working space is linear-light f32 with a wide-gamut ProPhoto-style
-primaries set; output is converted to sRGB at the end. The renderer is a single fragment pass.
+shorter in Kotlin. The working space is linear-light f32 with wide-gamut ProPhoto-style primaries.
+Output is converted to sRGB at the end. The renderer is a single fragment pass.
 
-More detail: [architecture](docs/ARCHITECTURE.md) · [preset formats](docs/PRESETS.md) ·
-[design language](docs/DESIGN.md) · [benchmark](docs/BENCHMARK.md) ·
+More detail: [architecture](docs/ARCHITECTURE.md), [preset formats](docs/PRESETS.md),
+[design language](docs/DESIGN.md), [benchmark](docs/BENCHMARK.md), and
 [releasing](docs/RELEASING.md).
 
 ## Status
 
-Current release: **0.8.37** (versionCode 58). The app is not on a store yet; signed APKs are built
-locally. Known gaps are tracked honestly in the [changelog](CHANGELOG.md):
+Current release: 0.8.37 (versionCode 58). The app is not on a store yet. Signed APKs are built
+locally. Known gaps:
 
-- masking UI, healing, generative remove and AI tools are not implemented;
+- masking UI, healing, generative remove, and AI tools are not implemented;
 - local adjustments in imported presets are applied globally;
-- the three hardest looks remain above 3 ΔE2000;
-- iOS and desktop shells are future ports of the same core, not rewrites.
+- three looks remain above 3 ΔE2000;
+- iOS and desktop shells are future ports of the same core.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

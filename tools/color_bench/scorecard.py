@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pair the reference editor exports with Merona renders and produce the colour scorecard.
+"""Pair reference-editor exports with Merona renders and produce the colour scorecard.
 
 Expected root layout (the benchmark pack):
 
@@ -8,7 +8,7 @@ Expected root layout (the benchmark pack):
     reference_exports/<preset_id>/<any name>.jpg
     reference_exports/_neutral/<any name>.jpg   (optional)
 
-the reference editor filenames are matched to sample ids by image structure (gradient
+Reference-editor filenames are matched to sample ids by image structure (gradient
 correlation), so automatic LR filenames are fine. A filename stem match is
 preferred when present.
 

@@ -56,7 +56,7 @@ request. It does not sign releases.
 
 If you later want CI-signed releases, add these repository secrets and a tag-triggered workflow:
 
-- `KEYSTORE_BASE64` — base64 of `merona-release.jks`
+- `KEYSTORE_BASE64`: base64 of `merona-release.jks`
 - `KEYSTORE_PASSWORD`
 - `KEY_ALIAS`
 - `KEY_PASSWORD`

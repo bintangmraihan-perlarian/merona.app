@@ -874,7 +874,7 @@ private fun EditorScreenContent(
                             showMenu = false
                         }
                         MenuItem("Photo info") {
-                            val dims = loaded?.let { "${it.origWidth}×${it.origHeight}" } ?: "—"
+                            val dims = loaded?.let { "${it.origWidth}×${it.origHeight}" } ?: "-"
                             notify("${photo?.name ?: "Sample"} · $dims")
                             showMenu = false
                         }
@@ -1665,7 +1665,7 @@ private fun PresetThumbnailRow(
             }
             if (filtered.isEmpty()) {
                 Text(
-                    text = "No imported presets yet — import from Filters tab",
+                    text = "No imported presets yet. Import from the Filters tab.",
                     color = palette.muted,
                     style = MeronaType.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 22.dp),

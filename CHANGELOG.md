@@ -10,16 +10,16 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 | Version | Built | What changed |
 |---|---|---|
 | 0.8.37 | 2026-12-01 19:55 | Point-curve interpolation replaced piecewise-linear with monotone cubic (Fritsch-Carlson), which is what the reference editor uses: curve-only isolation pairs improve 4.12 / 3.68 / 3.07 / 2.91 → 3.05 / 2.76 / 2.36 / 2.43 dE; ΔE2000 3.162 → **3.145**, Tungsten 800 **3.82 → 3.62** |
-| 0.8.36 | 2026-12-01 04:05 | Clarity rebuilt as a broad (~0.5 % of short side) luminance local-contrast operator and Dehaze's black offset raised 0.10 → 0.16, both from isolation exports; positive sliders only — negative branches keep the old behaviour, so the 210 is unchanged at **3.162** |
-| 0.8.35 | 2026-12-01 03:10 | Sharpening calibrated against a reference-editor isolation pair (3.85 → 2.75, matches Amount 40 within 7%); colour grading rebuilt — mobile imports it under the legacy `SplitToning*` keys and the tint is a per-channel gain, not an additive delta; ΔE2000 3.165 → **3.162** |
+| 0.8.36 | 2026-12-01 04:05 | Clarity rebuilt as a broad (~0.5 % of short side) luminance local-contrast operator and Dehaze's black offset raised 0.10 → 0.16, both from isolation exports; positive sliders only; negative branches keep the old behaviour, so the 210 is unchanged at **3.162** |
+| 0.8.35 | 2026-12-01 03:10 | Sharpening calibrated against a reference-editor isolation pair (3.85 → 2.75, matches Amount 40 within 7%); colour grading rebuilt; mobile imports it under the legacy `SplitToning*` keys and the tint is a per-channel gain, not an additive delta; ΔE2000 3.165 → **3.162** |
 | 0.8.34 | 2026-12-01 01:40 | HSL band weights are now a partition of unity (they were summed, applying ~1.7x the slider in warm hues and ~1.1x in cool ones); saturation gain 1.15 → 1.0 and positive-luminance 0.26 → 0.44 re-calibrated against the averaged model; ΔE2000 **3.255 → 3.165**, Fine 100 2.47 → 2.08, Soft 400 2.72 → 2.54 |
 | 0.8.33 | 2026-11-30 21:40 | A/B export proves the reference editor ignores the `<crs:Look>` block on JPEGs (vivid profile is a raw-only profile); the Vivid γ1.40 stage is removed and Vivid 50's darkness is modelled as its real negative-Shadows operator; ΔE2000 **3.318 → 3.255**, Vivid 50 **5.26 → 4.82** |
-| 0.8.32 | 2026-11-30 14:10 | Clean reference re-export baseline; reference Look approximation, `sceneStd` retune and the XMP `LookName` fix; ΔE2000 **5.056 → 3.318** (the Look premise was later disproved — see 0.8.33) |
-| 0.8.31 | 2026-11-30 05:30 | Imported presets no longer apply `ColorGrade*` — the references carry none, so grading import is zeroed; ΔE2000 **3.85 → 3.32** on the clean subset |
+| 0.8.32 | 2026-11-30 14:10 | Clean reference re-export baseline; reference Look approximation, `sceneStd` retune and the XMP `LookName` fix; ΔE2000 **5.056 → 3.318** (the Look premise was later disproved; see 0.8.33) |
+| 0.8.31 | 2026-11-30 05:30 | Imported presets no longer apply `ColorGrade*`; the references carry none, so grading import is zeroed; ΔE2000 **3.85 → 3.32** on the clean subset |
 | 0.8.30 | 2026-11-29 23:20 | the reference editor's B&W mixer (`crs:GrayMixer*`) implemented; Mono 400 **2.98 → 1.94** |
 | 0.8.29 | 2026-11-29 12:05 | Release the point curve's white end toward identity above 0.80 so highlight-heavy presets keep speculars (Tungsten 800 255→235 no longer crushes the top); ΔE2000 3.926 → 3.922, Tungsten 800 4.75 → 4.72 |
 | 0.8.28 | 2026-11-29 11:05 | Concentrated the normal-frame shadow lift below 0.35 luma (`pow 3.60 → 5.20`) so Shadow-heavy film looks stop double-lifting the midtones; ΔE2000 3.949 → 3.926, Lifestyle 4.43 → 4.29, Tungsten 800 4.90 → 4.75 |
-| 0.8.27 | 2026-11-29 09:40 | Scene-contrast–adaptive Shadows: high-dynamic-range frames (backlit subject under a bright sky) get the broad plateau mask the reference editor uses, evenly lit frames keep the narrow toe mask; ΔE2000 4.015 → 3.949, Lifestyle 4.57 → 4.43, backlit pagoda frame 5.30 → 3.98 |
+| 0.8.27 | 2026-11-29 09:40 | Scene-contrast-adaptive Shadows: high-dynamic-range frames (backlit subject under a bright sky) get the broad plateau mask the reference editor uses, evenly lit frames keep the narrow toe mask; ΔE2000 4.015 → 3.949, Lifestyle 4.57 → 4.43, backlit pagoda frame 5.30 → 3.98 |
 | 0.8.26 | 2026-11-29 08:10 | Extends the profile hue calibration to Merona's baseline rendering (presets without `crs:Look`) and adds a yellow term to the Color calibration; ΔE2000 4.043 → 4.015, Lifestyle 4.71 → 4.57 |
 | 0.8.25 | 2026-11-29 07:05 | Profile calibration from measured per-band hue/chroma error: restored the 70/30 gamut blend, standard profile + Vivid hue corrections (luma-preserving) and warm-hue saturation; ΔE2000 4.192 → 4.043, Portrait 400 4.22 → 3.86, Soft 400 3.85 → 3.78, Vivid 50 5.57 → 5.33, skin 5.79 → 5.60 |
 | 0.8.24 | 2026-11-29 03:40 | Tone-response calibration: lighter Contrast/Whites/Highlights, point curve moved after the basic panel, vivid profile curve, narrower whites mask, softer negative Dehaze/Grading, tone-weighted grain; ΔE2000 4.480 → 4.192, Vivid 50 6.29 → 5.57, Tungsten 800 5.33 → 5.03, Fine 100 3.78 → 3.30 |
@@ -28,7 +28,7 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 | 0.8.21 | 2026-11-29 00:20 | Iteration 2: high-key shadow boost recovers the pagoda, chroma-preserving shadow lift restores Portrait 400 red saturation, scene-gated midtone lift cuts ΔE2000 to 5.11 and skin to 6.88 |
 | 0.8.20 | 2026-11-28 23:22 | First 210-pair Merona ↔ the reference editor colour benchmark; compressed large Shadows/Highlights (`1.65/2.55 → 1.15/2.75`, highlight `0.12 → 0.09`), cutting ΔE2000 5.54 → 5.22 and MAE 14.11 → 12.77 without regressing any preset |
 | 0.8.19 | 2026-11-28 21:02 | Defaulted Ultra HDR Gain Map baking to OFF (restores vanished thin backlit twigs & matches the reference editor SDR default, toggleable via top-left SDR/HDR pill), added black-toe anchor on Shadows, and replaced gritty sand noise with smooth bilinear film grain |
-| 0.8.18 | 2026-11-28 20:36 | Reverted chunky 4K grain cell scaling back to fine `1.0–1.5px` (with smooth 4K amplitude taper) and tightened deep-shadow gamma lift (`1.75` / `pow 2.75`) so backlit darks open fully without over-lifting midtones |
+| 0.8.18 | 2026-11-28 20:36 | Reverted chunky 4K grain cell scaling back to fine `1.0-1.5px` (with smooth 4K amplitude taper) and tightened deep-shadow gamma lift (`1.75` / `pow 2.75`) so backlit darks open fully without over-lifting midtones |
 | 0.8.17 | 2026-11-28 20:20 | Upgraded Shadows to a black-anchored gamma/power lift (fixes deep backlit foreground shadows from `-45/255` to match the reference editor) and added resolution-scaled film grain for consistent 4K particle size |
 | 0.8.16 | 2026-11-28 20:03 | Added the reference editor PV2012+ scene-adaptive Shadows/Highlights weighting (fixes high-key bright & low-key dark scenes), nudged 1px Sharpening to `~0.99×`, and added the reference editor-style swipe left/right between photos in Editor |
 | 0.8.15 | 2026-11-28 19:25 | Added Home `+` Import Source menu (Photo Gallery + File Manager) with multi-photo import, plus phone-gallery style long-press & drag range multi-selection with edge auto-scroll on Home & Filters |
@@ -50,8 +50,8 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 | 0.7.3 | 2026-11-27 21:23 | Fixed Android MediaProvider XMP redaction on GPS-tagged reference-editor DNGs (`ACCESS_MEDIA_LOCATION` + `setRequireOriginal` + NUL stripping) |
 | 0.7.2 | 2026-11-27 21:10 | Fixed inverted crop rotation direction on apply; hardened multi-XMP DNG/JPEG preset extraction with import diagnostics |
 | 0.7.1 | 2026-11-27 20:51 | Replaced `quick-xml` with pure-Rust XMP parser so reference-editor DNGs import all 100+ parameters cleanly on arm64 |
-| 0.7.0 | 2026-11-27 20:40 | Undo/Redo, Hold-for-Original, Preset Strength 0–200%, Save as Preset, Export Options + Film Border & Batch Export, Camera Multi-Lens Zoom & Horizon Level, RGB Calibration & Flip H/V |
-| 0.6.3 | 2026-11-27 19:34 | the reference editor DNG import fix (permissive XMP parser, fast 512 KB header read, compact `.xmp` storage, `GrainFrequency` support) |
+| 0.7.0 | 2026-11-27 20:40 | Undo/Redo, Hold-for-Original, Preset Strength 0-200%, Save as Preset, Export Options + Film Border & Batch Export, Camera Multi-Lens Zoom & Horizon Level, RGB Calibration & Flip H/V |
+| 0.6.3 | 2026-11-27 19:34 | Reference-editor DNG import fix (permissive XMP parser, fast 512 KB header read, compact `.xmp` storage, `GrainFrequency` support) |
 | 0.6.2 | 2026-11-27 18:47 | Real frosted backdrop Liquid Glass, LiquidGlassDialog modals, GLES 3.0 3D-LUT live camera filters, rotating camera icons, Pro Auto reset & mode isolation |
 | 0.6.1 | 2026-11-27 15:08 | AGSL optical Liquid Glass, tap-to-add/drag-out curves, 4 blur modes, selective copy sheet, fixed DNG/preset import + tabs, persistent camera settings |
 | 0.6.0 | 2026-11-27 00:08 | Edited Home previews, 16 curated EmulsionPresets, RGB curves/HSL/grading, 60fps GPU camera filters |
@@ -70,10 +70,10 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 ## Notable releases
 
-- **0.8.37** — monotone-cubic tone-curve interpolation; the 210-pair mean reaches **3.145**.
-- **0.8.30** — black-and-white mixer; the mono preset drops below 2.0.
-- **0.8.19** — first 210-pair colour benchmark, and the baseline every later iteration is measured
+- **0.8.37**: monotone-cubic tone-curve interpolation; the 210-pair mean reaches **3.145**.
+- **0.8.30**: black-and-white mixer; the mono preset drops below 2.0.
+- **0.8.19**: first 210-pair colour benchmark, and the baseline every later iteration is measured
   against.
-- **0.7.0** — undo/redo, hold-to-compare, preset strength, save-as-preset, batch export, camera
+- **0.7.0**: undo/redo, hold-to-compare, preset strength, save-as-preset, batch export, camera
   multi-lens zoom.
-- **0.1.0** — the engine: presets in and out, a real GPU render, exports.
+- **0.1.0**: the engine: presets in and out, a real GPU render, exports.

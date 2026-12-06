@@ -1,6 +1,6 @@
 //! Preset model: a reference-editor preset is a *partial* set of parameter deltas.
 //!
-//! Every field is optional by nature — a preset that does not mention `Blacks2012`
+//! Every field is optional by nature. A preset that does not mention `Blacks2012`
 //! must leave the user's value alone. The model therefore keeps the raw
 //! `crs:*` key/value map intact and offers typed accessors on top, so an import
 //! can be re-exported without losing fields this app does not understand yet.
@@ -12,7 +12,7 @@ pub mod xmp;
 
 use std::collections::BTreeMap;
 
-/// A single point on a tone curve, in 0–255 space (the reference editor's serialisation).
+/// A single point on a tone curve, in 0-255 space (the reference editor's serialisation).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CurvePoint {
     pub x: f32,

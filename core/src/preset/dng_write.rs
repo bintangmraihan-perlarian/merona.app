@@ -1,4 +1,4 @@
-//! Writing a DNG-wrapped preset — the only format the reference editor imports.
+//! Writing a DNG-wrapped preset. This is the only format the reference editor imports.
 //!
 //! The container is a small uncompressed RGB TIFF with DNG tags and the XMP
 //! packet in tag 700. It is not a photograph anyone will edit; it exists so that

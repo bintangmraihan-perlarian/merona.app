@@ -1,6 +1,6 @@
 //! Reader/writer for the reference editor's XMP preset packets (`crs:` namespace).
 //!
-//! Scope: the subset the reference editor actually emits — a flat attribute list on
+//! Scope: the subset the reference editor actually emits: a flat attribute list on
 //! `rdf:Description`, an `rdf:Alt` name, and up to four tone-curve sequences.
 //! Anything unrecognised is preserved verbatim in `Preset::attributes` so a
 //! preset can be imported and re-exported without silent data loss.

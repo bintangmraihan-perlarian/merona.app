@@ -66,8 +66,10 @@ import app.merona.photo.ui.EditorScreen
 import app.merona.photo.ui.FiltersScreen
 import app.merona.photo.ui.GalleryPhoto
 import app.merona.photo.ui.GlassToast
+import app.merona.photo.ai.RemovalStore
 import app.merona.photo.ui.HomeScreen
 import app.merona.photo.ui.LiquidGlass
+import app.merona.photo.ui.ModelSettingsScreen
 import app.merona.photo.ui.Preset
 import app.merona.photo.ui.PresetStore
 import app.merona.photo.ui.SettingsScreen
@@ -84,6 +86,7 @@ private sealed interface Destination {
     data object Filters : Destination
     data object Camera : Destination
     data object Settings : Destination
+    data object Models : Destination
     data class Editor(val photo: GalleryPhoto?, val uri: Uri?) : Destination
 }
 
@@ -219,7 +222,11 @@ fun MeronaApp() {
 
     MeronaTheme(themeMode) {
         BackHandler(enabled = destination != Destination.Home) {
-            destination = Destination.Home
+            destination = if (destination == Destination.Models) {
+                Destination.Settings
+            } else {
+                Destination.Home
+            }
         }
 
         app.merona.photo.ui.GlassBackdropHost(
@@ -238,6 +245,7 @@ fun MeronaApp() {
                                     names.forEach { n ->
                                         File(File(context.filesDir, "edits"), "$n.json").delete()
                                         File(File(context.filesDir, "thumbs"), "$n.jpg").delete()
+                                        RemovalStore.deletePhoto(context, n)
                                     }
                                 }
                             }
@@ -311,6 +319,11 @@ fun MeronaApp() {
                             themeMode = mode
                             prefs.edit().putString("theme", mode.name).apply()
                         },
+                        onManageModels = { destination = Destination.Models },
+                    )
+
+                    Destination.Models -> ModelSettingsScreen(
+                        onBack = { destination = Destination.Settings },
                     )
 
                     is Destination.Editor -> {
@@ -337,6 +350,7 @@ fun MeronaApp() {
                                         presets = withContext(Dispatchers.IO) { loadAllPresets(context) }
                                     }
                                 },
+                                onOpenModelSettings = { destination = Destination.Models },
                             )
                         }
                     }

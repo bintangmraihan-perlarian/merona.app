@@ -18,14 +18,14 @@ export JAVA_HOME=/path/to/jdk-21
 export ANDROID_HOME=/path/to/android-sdk
 
 ./gradlew :app:assembleRelease
-cp app/build/outputs/apk/release/app-release.apk dist/merona-0.8.37.apk
+cp app/build/outputs/apk/release/app-release.apk dist/merona-0.9.0.apk
 ```
 
 Verify what is inside:
 
 ```sh
-apksigner verify --print-certs dist/merona-0.8.37.apk
-aapt dump badging dist/merona-0.8.37.apk | grep -E '^package:|application-label:'
+apksigner verify --print-certs dist/merona-0.9.0.apk
+aapt dump badging dist/merona-0.9.0.apk | grep -E '^package:|application-label:'
 ```
 
 ## Version bump
@@ -42,9 +42,9 @@ Then add an entry to `CHANGELOG.md` and rename the APK to match.
 ## GitHub release
 
 ```sh
-git tag -a v0.8.37 -m "Merona 0.8.37"
-git push origin v0.8.37
-gh release create v0.8.37 dist/merona-0.8.37.apk --generate-notes
+git tag -a v0.9.0 -m "Merona 0.9.0"
+git push origin v0.9.0
+gh release create v0.9.0 dist/merona-0.9.0.apk --generate-notes
 ```
 
 Keep `dist/` out of git; it is ignored and holds local build artifacts only.

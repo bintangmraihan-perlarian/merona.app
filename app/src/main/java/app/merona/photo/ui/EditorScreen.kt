@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
 import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.animation.AnimatedVisibility
@@ -11,6 +13,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,6 +60,8 @@ import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Camera
 import androidx.compose.material.icons.rounded.ChangeHistory
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flip
@@ -64,19 +69,23 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoFilter
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,17 +94,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.merona.photo.ai.InpaintModel
+import app.merona.photo.ai.InpaintingEngine
+import app.merona.photo.ai.ModelRepository
+import app.merona.photo.ai.RemovalOp
+import app.merona.photo.ai.RemovalStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,6 +128,7 @@ import uniffi.merona_core.Image
 import uniffi.merona_core.editLoadJson
 import uniffi.merona_core.editPaste
 import uniffi.merona_core.editSaveJson
+import uniffi.merona_core.imageApplyPatch
 import uniffi.merona_core.imageCrop
 import uniffi.merona_core.imageFlip
 import uniffi.merona_core.imageOpen
@@ -121,13 +144,32 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 private const val PREVIEW_MAX = 2560u
 private const val PROXY_MAX = 800u
 private const val EXPORT_MAX = 4096
 
-private enum class Tool { None, Presets, Crop, Edit }
+private enum class Tool { None, Presets, Crop, Edit, Ai, RemoveObject }
+
+private data class HistoryEntry(val params: EditParams, val removals: List<RemovalOp>)
+
+/** A brush stroke in normalised source coordinates (0..1). */
+private data class MaskStroke(val points: List<Offset>, val radius: Float)
+
+private data class RemovalCandidate(
+    val base: Image,
+    val preview: Bitmap,
+    val patch: Bitmap,
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
+    val modelId: String,
+)
 
 private enum class EditCategory(val label: String, val icon: ImageVector) {
     Light("Light", Icons.Rounded.LightMode),
@@ -167,7 +209,8 @@ private enum class ExportFormat(val label: String, val ext: String, val mime: St
     PNG("PNG · Lossless", "png", "image/png"),
 }
 
-private class Loaded(
+private data class Loaded(
+    val base: Image,
     val working: Image,
     val proxy: Image,
     val thumbSrc: Image,
@@ -186,6 +229,7 @@ fun EditorScreen(
     onEdited: (GalleryPhoto?) -> Unit,
     onThumbnailUpdated: () -> Unit = {},
     onPresetsChanged: () -> Unit = {},
+    onOpenModelSettings: () -> Unit = {},
 ) {
     DarkroomSurface {
         EditorScreenContent(
@@ -197,6 +241,7 @@ fun EditorScreen(
             onEdited = onEdited,
             onThumbnailUpdated = onThumbnailUpdated,
             onPresetsChanged = onPresetsChanged,
+            onOpenModelSettings = onOpenModelSettings,
         )
     }
 }
@@ -212,6 +257,7 @@ private fun EditorScreenContent(
     onEdited: (GalleryPhoto?) -> Unit,
     onThumbnailUpdated: () -> Unit,
     onPresetsChanged: () -> Unit,
+    onOpenModelSettings: () -> Unit,
 ) {
     val palette = MeronaColors
     val context = LocalContext.current
@@ -222,9 +268,21 @@ private fun EditorScreenContent(
         if (photo == null) -1 else library.indexOfFirst { it.uri == photo.uri }
     }
 
+    LaunchedEffect(Unit) { ModelRepository.init(context) }
+    val modelState by ModelRepository.state.collectAsStateWithLifecycle()
     var loaded by remember { mutableStateOf<Loaded?>(null) }
     var useUltraHdr by remember { mutableStateOf(false) }
     var sidecarLoaded by remember { mutableStateOf(false) }
+    var removalOps by remember { mutableStateOf<List<RemovalOp>>(emptyList()) }
+    val maskStrokes = remember { mutableStateListOf<MaskStroke>() }
+    var activeStroke by remember { mutableStateOf<MaskStroke?>(null) }
+    var brushSize by remember { mutableFloatStateOf(0.07f) }
+    var removing by remember { mutableStateOf(false) }
+    var removalStage by remember { mutableStateOf("") }
+    var candidate by remember { mutableStateOf<RemovalCandidate?>(null) }
+    var activeAiModel by remember { mutableStateOf<InpaintModel?>(null) }
+    var showModelPrompt by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
     var params by remember { mutableStateOf(neutralParams()) }
     var currentName by remember { mutableStateOf("Original") }
     var activePresetBase by remember { mutableStateOf<EditParams?>(null) }
@@ -260,8 +318,8 @@ private fun EditorScreenContent(
     var aspectLabel by remember { mutableStateOf("Free") }
     var lockedAspect by remember { mutableStateOf<Float?>(null) }
 
-    var history by remember { mutableStateOf<List<EditParams>>(emptyList()) }
-    var redoStack by remember { mutableStateOf<List<EditParams>>(emptyList()) }
+    var history by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var clipboard by remember { mutableStateOf<EditSnapshot?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -306,17 +364,27 @@ private fun EditorScreenContent(
                 } else {
                     null
                 }
+                val ops = if (!sidecarLoaded) {
+                    photo?.name?.let { RemovalStore.load(context, it) } ?: emptyList()
+                } else {
+                    removalOps
+                }
+                val working = RemovalStore.applyTo(opened.image, ops)
                 Loaded(
-                    working = opened.image,
-                    proxy = imageResize(opened.image, PROXY_MAX),
-                    thumbSrc = imageResize(opened.image, 144u),
+                    base = opened.image,
+                    working = working,
+                    proxy = imageResize(working, PROXY_MAX),
+                    thumbSrc = imageResize(working, 144u),
                     origWidth = opened.origWidth,
                     origHeight = opened.origHeight,
                     isUltraHdr = opened.isUltraHdr,
-                ) to sidecar
+                ) to (sidecar to ops)
             }
         }
-        result.onSuccess { (l, sidecar) ->
+        result.onSuccess { loadedPair ->
+            val (l, sidecarAndOps) = loadedPair
+            val (sidecar, ops) = sidecarAndOps
+            removalOps = ops
             loaded = l
             if (sidecar != null && !sidecarLoaded) {
                 params = sidecar.params
@@ -363,7 +431,7 @@ private fun EditorScreenContent(
     // Render unedited original for current geometry so press-and-hold Before/After is instant.
     LaunchedEffect(loaded, tool, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV) {
         val l = loaded ?: return@LaunchedEffect
-        if (tool == Tool.Crop) return@LaunchedEffect
+        if (tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
         val orig = withContext(Dispatchers.Default) {
             runCatching {
                 var img = if (quarterTurns % 4 != 0) imageRotate90(l.working, (quarterTurns % 4).toUInt()) else l.working
@@ -375,16 +443,24 @@ private fun EditorScreenContent(
         if (orig != null) originalPreview = orig
     }
 
-    // Render main preview.
-    LaunchedEffect(loaded, params, dragging, tool, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV) {
+    // Render main preview. Object removal works on the full source frame, with no crop.
+    LaunchedEffect(
+        loaded, params, dragging, tool, candidate, cropX, cropY, cropW, cropH,
+        angle, quarterTurns, flipH, flipV,
+    ) {
         val l = loaded ?: return@LaunchedEffect
+        if (tool == Tool.RemoveObject && candidate != null) return@LaunchedEffect
         val source = if (dragging) l.proxy else l.working
         val inCrop = tool == Tool.Crop
+        val inRemoval = tool == Tool.RemoveObject
         val rendered = withContext(Dispatchers.Default) {
             runCatching {
-                var img = if (quarterTurns % 4 != 0) imageRotate90(source, (quarterTurns % 4).toUInt()) else source
-                if (flipH || flipV) img = imageFlip(img, flipH, flipV)
-                val geom = if (inCrop) img else imageCrop(img, cropX, cropY, cropW, cropH, angle)
+                var img = source
+                if (!inRemoval) {
+                    if (quarterTurns % 4 != 0) img = imageRotate90(img, (quarterTurns % 4).toUInt())
+                    if (flipH || flipV) img = imageFlip(img, flipH, flipV)
+                }
+                val geom = if (inCrop || inRemoval) img else imageCrop(img, cropX, cropY, cropW, cropH, angle)
                 renderBitmap(geom, params)
             }
         }
@@ -396,7 +472,7 @@ private fun EditorScreenContent(
     LaunchedEffect(preview, dragging, tool) {
         val bmp = preview ?: return@LaunchedEffect
         val name = photo?.name ?: return@LaunchedEffect
-        if (dragging || tool == Tool.Crop) return@LaunchedEffect
+        if (dragging || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
         delay(350)
         withContext(Dispatchers.IO) {
             runCatching {
@@ -404,6 +480,26 @@ private fun EditorScreenContent(
             }
         }
         onThumbnailUpdated()
+    }
+
+    fun clearRemovalDraft() {
+        maskStrokes.clear()
+        activeStroke = null
+        candidate = null
+    }
+
+    fun setRemovalList(ops: List<RemovalOp>, persist: Boolean = true) {
+        val l = loaded ?: return
+        val next = runCatching { RemovalStore.applyTo(l.base, ops) }.getOrNull() ?: return
+        loaded = l.copy(
+            working = next,
+            proxy = imageResize(next, PROXY_MAX),
+            thumbSrc = imageResize(next, 144u),
+        )
+        removalOps = ops
+        if (persist) {
+            photo?.name?.let { name -> RemovalStore.save(context, name, ops) }
+        }
     }
 
     fun push(p: EditParams) {
@@ -414,7 +510,7 @@ private fun EditorScreenContent(
             return
         }
         if (p != params) {
-            history = (history + params).takeLast(40)
+            history = (history + HistoryEntry(params, removalOps)).takeLast(40)
             redoStack = emptyList()
             params = p
         }
@@ -426,12 +522,140 @@ private fun EditorScreenContent(
         } else if (!isDragging && dragging) {
             val start = dragStartParams
             if (start != null && start != params) {
-                history = (history + start).takeLast(40)
+                history = (history + HistoryEntry(start, removalOps)).takeLast(40)
                 redoStack = emptyList()
             }
             dragStartParams = null
         }
         dragging = isDragging
+    }
+
+    fun enterObjectRemover() {
+        val default = ModelRepository.defaultModel()
+        if (default == null) {
+            if (modelState.installed.isEmpty()) {
+                showModelPrompt = true
+            } else {
+                showModelPicker = true
+            }
+            return
+        }
+        activeAiModel = default
+        clearRemovalDraft()
+        tool = Tool.RemoveObject
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+        comparingOriginal = false
+    }
+
+    fun startRemoval() {
+        if (removing) return
+        val model = activeAiModel ?: ModelRepository.defaultModel()
+        if (model == null) {
+            showModelPrompt = true
+            return
+        }
+        val l = loaded ?: return
+        if (maskStrokes.isEmpty()) {
+            notify("Paint over the object first")
+            return
+        }
+        val path = ModelRepository.modelPath(model.id)
+        if (path == null) {
+            notify("${model.name} files are missing. Open model settings.", error = true)
+            return
+        }
+        removing = true
+        candidate = null
+        removalStage = "Preparing ${model.name}"
+        scope.launch {
+            val sourceW = l.working.width().toInt()
+            val sourceH = l.working.height().toInt()
+            runCatching {
+                val sourceBmp = bitmapFromImage(l.working)
+                val maskBmp = rasterizeMask(maskStrokes.toList(), sourceW, sourceH)
+                removalStage = "Running ${model.name}"
+                val patch = InpaintingEngine.inpaint(model, path, sourceBmp, maskBmp)
+                removalStage = "Rendering the result"
+                val next = imageApplyPatch(
+                    l.working,
+                    RemovalStore.bitmapToRgba(patch.bitmap),
+                    patch.x.toUInt(),
+                    patch.y.toUInt(),
+                    patch.width.toUInt(),
+                    patch.height.toUInt(),
+                )
+                RemovalCandidate(
+                    base = next,
+                    preview = renderBitmap(next, params),
+                    patch = patch.bitmap,
+                    x = patch.x,
+                    y = patch.y,
+                    width = patch.width,
+                    height = patch.height,
+                    sourceWidth = sourceW,
+                    sourceHeight = sourceH,
+                    modelId = model.id,
+                )
+            }.onSuccess {
+                candidate = it
+                notify("Check the result, then keep it or run again")
+            }.onFailure {
+                notify(it.message ?: "Removal failed", error = true)
+            }
+            removing = false
+            removalStage = ""
+        }
+    }
+
+    fun acceptCandidate() {
+        if (removing) return
+        val c = candidate ?: return
+        val l = loaded ?: return
+        val name = photo?.name ?: return
+        removing = true
+        scope.launch {
+            val saved = runCatching {
+                val (id, file) = withContext(Dispatchers.IO) {
+                    RemovalStore.savePatch(context, name, c.patch)
+                }
+                val op = RemovalOp(
+                    id = id,
+                    x = c.x,
+                    y = c.y,
+                    width = c.width,
+                    height = c.height,
+                    sourceWidth = c.sourceWidth,
+                    sourceHeight = c.sourceHeight,
+                    modelId = c.modelId,
+                    createdAt = System.currentTimeMillis(),
+                    patchFile = file,
+                )
+                val nextOps = removalOps + op
+                history = (history + HistoryEntry(params, removalOps)).takeLast(40)
+                redoStack = emptyList()
+                loaded = l.copy(
+                    working = c.base,
+                    proxy = imageResize(c.base, PROXY_MAX),
+                    thumbSrc = imageResize(c.base, 144u),
+                )
+                removalOps = nextOps
+                withContext(Dispatchers.IO) {
+                    RemovalStore.save(context, name, nextOps)
+                    RemovalStore.cleanup(context, name, nextOps)
+                }
+                onThumbnailUpdated()
+            }
+            removing = false
+            saved.onSuccess {
+                candidate = null
+                maskStrokes.clear()
+                notify("Object removed")
+            }.onFailure {
+                notify("Could not save the removal: ${it.message}", error = true)
+            }
+        }
     }
 
     fun runExport(config: ExportConfig) {
@@ -451,6 +675,7 @@ private fun EditorScreenContent(
                         quarterTurns = quarterTurns,
                         flipH = flipH,
                         flipV = flipV,
+                        removals = removalOps,
                         config = config,
                     )
                 }
@@ -463,13 +688,19 @@ private fun EditorScreenContent(
     GlassBackdropHost(
         modifier = Modifier.fillMaxSize().background(palette.canvas),
         background = {
-            val shown = preview
+            val shown = if (tool == Tool.RemoveObject && candidate != null) {
+                candidate!!.preview
+            } else {
+                preview
+            }
             if (shown != null) {
                 val topPad = if (tool == Tool.Crop) 68.dp else 0.dp
                 val bottomPad = when (tool) {
                     Tool.Crop -> 208.dp
                     Tool.Edit -> 286.dp
                     Tool.Presets -> 200.dp
+                    Tool.Ai -> 178.dp
+                    Tool.RemoveObject -> 292.dp
                     Tool.None -> 0.dp
                 }
                 BoxWithConstraints(
@@ -551,6 +782,27 @@ private fun EditorScreenContent(
                                 },
                                 modifier = Modifier.fillMaxSize(),
                             )
+                        }
+                    } else if (tool == Tool.RemoveObject) {
+                        Box(Modifier.fillMaxSize()) {
+                            Image(
+                                bitmap = shown.asImageBitmap(),
+                                contentDescription = "Object remover",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (candidate == null && !removing) {
+                                MaskOverlay(
+                                    strokes = maskStrokes.toList(),
+                                    active = activeStroke,
+                                    brushSize = brushSize,
+                                    fittedW = fittedW,
+                                    fittedH = fittedH,
+                                    onActive = { activeStroke = it },
+                                    onStroke = { stroke -> maskStrokes.add(stroke) },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     } else {
                         val displayBmp = if (comparingOriginal && originalPreview != null) originalPreview!! else shown
@@ -716,22 +968,26 @@ private fun EditorScreenContent(
                 GlassIconButton(
                     icon = Icons.AutoMirrored.Rounded.Undo,
                     contentDescription = "Undo",
-                    enabled = history.isNotEmpty(),
+                    enabled = history.isNotEmpty() && !removing && candidate == null,
                 ) {
                     history.lastOrNull()?.let { prev ->
-                        redoStack = (redoStack + params).takeLast(40)
-                        params = prev
+                        redoStack = (redoStack + HistoryEntry(params, removalOps)).takeLast(40)
+                        params = prev.params
+                        setRemovalList(prev.removals)
+                        clearRemovalDraft()
                         history = history.dropLast(1)
                     }
                 }
                 GlassIconButton(
                     icon = Icons.AutoMirrored.Rounded.Redo,
                     contentDescription = "Redo",
-                    enabled = redoStack.isNotEmpty(),
+                    enabled = redoStack.isNotEmpty() && !removing && candidate == null,
                 ) {
                     redoStack.lastOrNull()?.let { next ->
-                        history = (history + params).takeLast(40)
-                        params = next
+                        history = (history + HistoryEntry(params, removalOps)).takeLast(40)
+                        params = next.params
+                        setRemovalList(next.removals)
+                        clearRemovalDraft()
                         redoStack = redoStack.dropLast(1)
                     }
                 }
@@ -740,7 +996,11 @@ private fun EditorScreenContent(
                         notify("Preparing share…")
                         val r = withContext(Dispatchers.Default) {
                             runCatching {
-                                val bmp = renderFullRes(context, photo, params, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV, maxEdge = 2400)
+                                val bmp = renderFullRes(
+                                    context, photo, params, cropX, cropY, cropW, cropH,
+                                    angle, quarterTurns, flipH, flipV,
+                                    removals = removalOps, maxEdge = 2400,
+                                )
                                 val file = File(context.cacheDir, "merona-share.jpg")
                                 file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 96, it) }
                                 file
@@ -1048,6 +1308,33 @@ private fun EditorScreenContent(
                     )
                 }
 
+                Tool.Ai -> AiToolsPanel(
+                    model = activeAiModel ?: ModelRepository.defaultModel(),
+                    installedCount = modelState.installed.size,
+                    onObjectRemover = { enterObjectRemover() },
+                    onManageModels = onOpenModelSettings,
+                )
+
+                Tool.RemoveObject -> ObjectRemovalPanel(
+                    model = activeAiModel ?: ModelRepository.defaultModel(),
+                    brushSize = brushSize,
+                    onBrushSize = { brushSize = it },
+                    strokeCount = maskStrokes.size,
+                    removing = removing,
+                    stage = removalStage,
+                    hasCandidate = candidate != null,
+                    onUndoStroke = { maskStrokes.removeLastOrNull() },
+                    onClear = {
+                        maskStrokes.clear()
+                        activeStroke = null
+                    },
+                    onRemove = { startRemoval() },
+                    onAccept = { acceptCandidate() },
+                    onRunAgain = { startRemoval() },
+                    onCancel = { candidate = null },
+                    onManageModels = onOpenModelSettings,
+                )
+
                 Tool.None -> Unit
             }
 
@@ -1059,20 +1346,36 @@ private fun EditorScreenContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ToolButton("Presets", Icons.Rounded.PhotoFilter, tool == Tool.Presets) {
+                        if (tool == Tool.RemoveObject) clearRemovalDraft()
                         tool = if (tool == Tool.Presets) Tool.None else Tool.Presets
                     }
                     ToolButton("Crop", Icons.Rounded.Crop, tool == Tool.Crop) {
+                        if (tool == Tool.RemoveObject) clearRemovalDraft()
                         tool = if (tool == Tool.Crop) Tool.None else Tool.Crop
                         zoom = 1f; panX = 0f; panY = 0f
                     }
                     ToolButton("Edit", Icons.Rounded.Tune, tool == Tool.Edit) {
+                        if (tool == Tool.RemoveObject) clearRemovalDraft()
                         tool = if (tool == Tool.Edit) Tool.None else Tool.Edit
                     }
                     ToolButton("Mask", Icons.Rounded.Brush, active = false, soon = true) {
                         notify("Masking is coming soon")
                     }
-                    ToolButton("AI", Icons.Rounded.AutoAwesome, active = false, soon = true) {
-                        notify("AI tools coming soon")
+                    ToolButton(
+                        "AI",
+                        Icons.Rounded.AutoAwesome,
+                        tool == Tool.Ai || tool == Tool.RemoveObject,
+                    ) {
+                        if (tool == Tool.Ai || tool == Tool.RemoveObject) {
+                            tool = Tool.None
+                            clearRemovalDraft()
+                        } else {
+                            tool = Tool.Ai
+                            zoom = 1f
+                            panX = 0f
+                            panY = 0f
+                            activeAiModel = ModelRepository.defaultModel()
+                        }
                     }
                 }
             }
@@ -1089,6 +1392,67 @@ private fun EditorScreenContent(
                 runExport(cfg)
             },
         )
+    }
+
+    if (showModelPrompt) {
+        LiquidGlassDialog(
+            title = "No removal model",
+            onDismiss = { showModelPrompt = false },
+            actions = {
+                TextButton(onClick = { showModelPrompt = false }) {
+                    Text("Cancel", color = palette.muted, style = MeronaType.label)
+                }
+                TextButton(onClick = {
+                    showModelPrompt = false
+                    onOpenModelSettings()
+                }) {
+                    Text("Open settings", color = palette.accent, style = MeronaType.label)
+                }
+            },
+        ) {
+            Text(
+                "Object removal needs a model downloaded on this phone. MI-GAN is 28 MB and " +
+                    "is the best first choice. The weights are not included in the app.",
+                color = palette.muted,
+                style = MeronaType.body,
+            )
+        }
+    }
+
+    if (showModelPicker) {
+        val installed = modelState.installed.mapNotNull { ModelRepository.model(it) }
+        LiquidGlassDialog(
+            title = "Choose a removal model",
+            onDismiss = { showModelPicker = false },
+            actions = {
+                TextButton(onClick = {
+                    showModelPicker = false
+                    onOpenModelSettings()
+                }) {
+                    Text("Manage", color = palette.muted, style = MeronaType.label)
+                }
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                installed.forEach { model ->
+                    ModelChoiceRow(
+                        model = model,
+                        selected = model.id == modelState.defaultId,
+                        onClick = {
+                            ModelRepository.setDefault(model.id)
+                            activeAiModel = model
+                            showModelPicker = false
+                            clearRemovalDraft()
+                            tool = Tool.RemoveObject
+                            zoom = 1f
+                            panX = 0f
+                            panY = 0f
+                            comparingOriginal = false
+                        },
+                    )
+                }
+            }
+        }
     }
 
     if (showSavePresetDialog) {
@@ -1899,6 +2263,392 @@ private fun snapshotOf(
     cropFlipV = flipV,
 )
 
+@Composable
+private fun AiToolsPanel(
+    model: InpaintModel?,
+    installedCount: Int,
+    onObjectRemover: () -> Unit,
+    onManageModels: () -> Unit,
+) {
+    val palette = MeronaColors
+    LiquidGlass(Modifier.fillMaxWidth(), corner = 24.dp, tint = Color(0xCC141418)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("AI tools", color = palette.muted, style = MeronaType.labelSmall)
+                Text(
+                    text = model?.name ?: if (installedCount > 0) "Choose" else "Set up",
+                    color = if (model != null) palette.accent else palette.muted,
+                    style = MeronaType.label,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            onClick = if (model == null && installedCount > 0) {
+                                onObjectRemover
+                            } else {
+                                onManageModels
+                            },
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surfaceRaised)
+                    .clickable(onClick = onObjectRemover)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("Object remover", color = palette.text, style = MeronaType.body)
+                    Text(
+                        text = if (model == null) {
+                            "Download a model first"
+                        } else {
+                            "Brush over an object, then remove it"
+                        },
+                        color = palette.muted,
+                        style = MeronaType.bodySmall,
+                    )
+                }
+                Text("Open", color = palette.accent, style = MeronaType.label)
+            }
+            Text(
+                "Runs on this phone. The photo is never uploaded.",
+                color = palette.subtle,
+                style = MeronaType.labelSmall,
+                modifier = Modifier.padding(top = 8.dp, start = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ObjectRemovalPanel(
+    model: InpaintModel?,
+    brushSize: Float,
+    onBrushSize: (Float) -> Unit,
+    strokeCount: Int,
+    removing: Boolean,
+    stage: String,
+    hasCandidate: Boolean,
+    onUndoStroke: () -> Unit,
+    onClear: () -> Unit,
+    onRemove: () -> Unit,
+    onAccept: () -> Unit,
+    onRunAgain: () -> Unit,
+    onCancel: () -> Unit,
+    onManageModels: () -> Unit,
+) {
+    val palette = MeronaColors
+    LiquidGlass(Modifier.fillMaxWidth(), corner = 24.dp, tint = Color(0xCC141418)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Object remover", color = palette.text, style = MeronaType.body)
+                Text(
+                    text = model?.name ?: "No model",
+                    color = if (model != null) palette.accent else palette.danger,
+                    style = MeronaType.label,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onManageModels)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+
+            when {
+                removing -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = palette.accent,
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            stage.ifBlank { "Working" },
+                            color = palette.muted,
+                            style = MeronaType.bodySmall,
+                        )
+                    }
+                }
+
+                hasCandidate -> {
+                    Text(
+                        "Check the fill. Run again uses the same model and may return the same result.",
+                        color = palette.muted,
+                        style = MeronaType.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RemovalAction("Cancel", primary = false, onClick = onCancel)
+                        RemovalAction("Run again", primary = false, icon = Icons.Rounded.Refresh, onClick = onRunAgain)
+                        Box(Modifier.weight(1f))
+                        RemovalAction("Keep", primary = true, icon = Icons.Rounded.Check, onClick = onAccept)
+                    }
+                }
+
+                else -> {
+                    Text(
+                        "Large areas may look soft. Remove a big object in smaller pieces.",
+                        color = palette.muted,
+                        style = MeronaType.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    RulerSlider(
+                        label = "Brush size",
+                        value = brushSize,
+                        range = 0.02f..0.16f,
+                        defaultValue = 0.07f,
+                        display = { "${(it * 100).toInt()}%" },
+                        onChange = onBrushSize,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RemovalAction(
+                                "Undo stroke",
+                                primary = false,
+                                enabled = strokeCount > 0,
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                onClick = onUndoStroke,
+                            )
+                            RemovalAction(
+                                "Clear",
+                                primary = false,
+                                enabled = strokeCount > 0,
+                                icon = Icons.Rounded.Clear,
+                                onClick = onClear,
+                            )
+                        }
+                        RemovalAction(
+                            "Remove",
+                            primary = true,
+                            enabled = strokeCount > 0 && model != null,
+                            onClick = onRemove,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemovalAction(
+    text: String,
+    primary: Boolean,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    val palette = MeronaColors
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (primary) palette.accent else palette.surfaceRaised)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = when {
+                    !enabled -> palette.subtle
+                    primary -> palette.onAccent
+                    else -> palette.text
+                },
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text,
+            color = when {
+                !enabled -> palette.subtle
+                primary -> palette.onAccent
+                else -> palette.text
+            },
+            style = MeronaType.label,
+        )
+    }
+}
+
+@Composable
+private fun MaskOverlay(
+    strokes: List<MaskStroke>,
+    active: MaskStroke?,
+    brushSize: Float,
+    fittedW: Dp,
+    fittedH: Dp,
+    onActive: (MaskStroke?) -> Unit,
+    onStroke: (MaskStroke) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val drawW = with(density) { fittedW.toPx() }
+    val drawH = with(density) { fittedH.toPx() }
+
+    Canvas(
+        modifier = modifier.pointerInput(drawW, drawH, brushSize) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                fun map(position: Offset): Offset {
+                    val left = (size.width - drawW) / 2f
+                    val top = (size.height - drawH) / 2f
+                    return Offset(
+                        ((position.x - left) / drawW).coerceIn(0f, 1f),
+                        ((position.y - top) / drawH).coerceIn(0f, 1f),
+                    )
+                }
+
+                var stroke = MaskStroke(listOf(map(down.position)), brushSize)
+                onActive(stroke)
+                down.consume()
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val point = map(change.position)
+                    if ((point - stroke.points.last()).getDistance() > 0.002f) {
+                        stroke = stroke.copy(points = stroke.points + point)
+                        onActive(stroke)
+                    }
+                    change.consume()
+                }
+                onStroke(stroke)
+                onActive(null)
+            }
+        },
+    ) {
+        val left = (size.width - drawW) / 2f
+        val top = (size.height - drawH) / 2f
+        val radiusPx = (brushSize * min(drawW, drawH))
+        val all = if (active != null) strokes + active else strokes
+        all.forEach { stroke ->
+            val width = stroke.radius * min(drawW, drawH) * 2f
+            val path = Path()
+            stroke.points.forEachIndexed { index, point ->
+                val x = left + point.x * drawW
+                val y = top + point.y * drawH
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            if (stroke.points.size == 1) {
+                val point = stroke.points.first()
+                drawCircle(
+                    color = Color(0xFFFF3B30).copy(alpha = 0.38f),
+                    radius = radiusPx,
+                    center = Offset(left + point.x * drawW, top + point.y * drawH),
+                )
+            } else {
+                drawPath(
+                    path = path,
+                    color = Color(0xFFFF3B30).copy(alpha = 0.38f),
+                    style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelChoiceRow(
+    model: InpaintModel,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = MeronaColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) palette.accent.copy(alpha = 0.14f) else palette.surfaceRaised,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(model.name, color = palette.text, style = MeronaType.body)
+            Text(model.summary, color = palette.muted, style = MeronaType.bodySmall)
+        }
+        Text(model.sizeLabel, color = palette.subtle, style = MeronaType.numericSmall)
+    }
+}
+
+private fun bitmapFromImage(image: Image): Bitmap {
+    val width = image.width().toInt()
+    val height = image.height().toInt()
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(image.previewRgba()))
+    return bitmap
+}
+
+private fun rasterizeMask(strokes: List<MaskStroke>, width: Int, height: Int): Bitmap {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    val minDim = min(width, height).toFloat()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    val fill = Paint(paint).apply { style = Paint.Style.FILL }
+    strokes.forEach { stroke ->
+        paint.strokeWidth = stroke.radius * minDim * 2f
+        if (stroke.points.size == 1) {
+            val point = stroke.points.first()
+            canvas.drawCircle(point.x * width, point.y * height, stroke.radius * minDim, fill)
+        } else {
+            val path = android.graphics.Path()
+            stroke.points.forEachIndexed { index, point ->
+                val x = point.x * width
+                val y = point.y * height
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            canvas.drawPath(path, paint)
+        }
+    }
+    return bitmap
+}
+
 private fun renderBitmap(image: Image, params: EditParams): Bitmap {
     val bytes = imageRender(image, params)
     val w = image.width().toInt()
@@ -1920,6 +2670,7 @@ private fun renderFullRes(
     quarterTurns: Int,
     flipH: Boolean = false,
     flipV: Boolean = false,
+    removals: List<RemovalOp> = emptyList(),
     maxEdge: Int = EXPORT_MAX,
 ): Bitmap {
     var img = BitmapLoader.openWorkingImage(
@@ -1928,6 +2679,7 @@ private fun renderFullRes(
         decodeMaxEdge = maxEdge,
         workingMaxDim = maxEdge.toUInt(),
     ).image
+    img = RemovalStore.applyTo(img, removals)
     if (quarterTurns % 4 != 0) img = imageRotate90(img, (quarterTurns % 4).toUInt())
     if (flipH || flipV) img = imageFlip(img, flipH, flipV)
     val cropped = imageCrop(img, cropX, cropY, cropW, cropH, angle)

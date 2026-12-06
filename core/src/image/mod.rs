@@ -229,6 +229,64 @@ impl WorkingImage {
         let i = (y as usize * self.width as usize + x as usize) * 3;
         Some([self.pixels[i], self.pixels[i + 1], self.pixels[i + 2]])
     }
+
+    /// Blend an RGBA8 sRGB patch into the image at `(x, y)`.
+    ///
+    /// The patch carries its own alpha, which is the feathered hole mask from
+    /// the inpainting engine. Colour is converted to linear light before the
+    /// blend so a removal does not change the tone curve around it.
+    pub fn apply_patch(
+        &self,
+        patch: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<WorkingImage, String> {
+        if width == 0 || height == 0 {
+            return Err("patch has zero size".into());
+        }
+        let expected = width as usize * height as usize * 4;
+        if patch.len() < expected {
+            return Err(format!(
+                "patch too small: {} bytes for {width}x{height} RGBA (need {expected})",
+                patch.len()
+            ));
+        }
+        if x.checked_add(width).is_none_or(|right| right > self.width)
+            || y.checked_add(height).is_none_or(|bottom| bottom > self.height)
+        {
+            return Err(format!(
+                "patch {width}x{height} at ({x},{y}) does not fit in {}x{}",
+                self.width, self.height
+            ));
+        }
+
+        let mut out = self.clone();
+        let dst_w = self.width as usize;
+        for row in 0..height as usize {
+            for col in 0..width as usize {
+                let px = (row * width as usize + col) * 4;
+                let alpha = patch[px + 3] as f32 / 255.0;
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let dx = x as usize + col;
+                let dy = y as usize + row;
+                let dst = (dy * dst_w + dx) * 3;
+                let patch_rgb = [
+                    srgb_to_linear(patch[px] as f32 / 255.0),
+                    srgb_to_linear(patch[px + 1] as f32 / 255.0),
+                    srgb_to_linear(patch[px + 2] as f32 / 255.0),
+                ];
+                for c in 0..3 {
+                    out.pixels[dst + c] =
+                        out.pixels[dst + c] * (1.0 - alpha) + patch_rgb[c] * alpha;
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -278,6 +336,32 @@ mod tests {
                 assert!((chunk[c] - img.pixels[c]).abs() < 1e-4, "channel {c} drifted");
             }
         }
+    }
+
+    #[test]
+    fn patch_blends_in_linear_light_and_respects_alpha() {
+        // 3x1 black image, patch one white pixel over the centre.
+        let img = WorkingImage::from_srgb8_rgba(&[0u8; 12], 3, 1).expect("decode");
+        let patch = [255u8, 255, 255, 255];
+        let out = img.apply_patch(&patch, 1, 0, 1, 1).expect("patch");
+        assert_eq!(out.pixels[0], 0.0);
+        assert!((out.pixels[3] - 1.0).abs() < 1e-6);
+        assert_eq!(out.pixels[6], 0.0);
+
+        // Half alpha over mid grey lands halfway between the two linear values.
+        let mid = WorkingImage::from_srgb8_rgba(&[128u8, 128, 128, 255], 1, 1).expect("decode");
+        let half = [255u8, 255, 255, 128];
+        let blended = mid.apply_patch(&half, 0, 0, 1, 1).expect("patch");
+        let alpha = 128.0 / 255.0;
+        let expected = 0.215_860_5 * (1.0 - alpha) + 1.0 * alpha;
+        assert!((blended.pixels[0] - expected).abs() < 1e-4);
+    }
+
+    #[test]
+    fn patch_must_fit_the_image() {
+        let img = WorkingImage::from_srgb8_rgba(&[0u8; 12], 3, 1).expect("decode");
+        assert!(img.apply_patch(&[0u8; 4], 2, 0, 2, 1).is_err());
+        assert!(img.apply_patch(&[0u8; 3], 0, 0, 1, 1).is_err());
     }
 
     #[test]

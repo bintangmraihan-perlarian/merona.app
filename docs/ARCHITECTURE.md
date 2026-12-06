@@ -66,6 +66,31 @@ Merona targets **preset-level** interoperability:
 It does not claim an image and edit round-trip, or byte-identical rendering. See
 [PRESETS.md](PRESETS.md).
 
+## Object removal
+
+Object removal is a separate path from the colour pipeline:
+
+1. The editor shows the full working frame, with no crop or rotation, so the mask is painted
+   directly in source coordinates.
+2. Strokes are rasterised into a source-size mask. The bounding box is expanded by a margin and
+   clamped to the frame.
+3. The crop is resized to the model input, usually 512x512. ONNX Runtime runs the downloaded
+   graph. MI-GAN takes uint8 RGB and a uint8 mask; LaMa and AOT-GAN take float RGB in 0..1 and a
+   float mask. All use 1 or 255 for the hole.
+4. The model output is resized back, given a feathered alpha from the painted mask, and blended
+   into the linear working image by `image_apply_patch` in `merona-core`.
+5. Keep stores the patch and adds an undo entry. Run again repeats the same model. Cancel drops
+   the candidate but keeps the mask for adjustment.
+
+Accepted patches live in `filesDir/retouch/<photo>/`. The sidecar records the source rectangle and
+the working-image dimensions, so an export at 4096 px scales the patch instead of downsampling the
+whole photo. ONNX Runtime lives in the app layer because it is a platform runtime, not colour
+maths; the blend stays in Rust.
+
+Only models that run on a phone are offered. The model manager downloads from the publisher,
+checks SHA-256, and stores the weights under the app-specific external files directory. ZITS, MAT,
+Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered.
+
 ## Export
 
 - **JPEG** for photos: full-resolution or a chosen long edge, sRGB, optional film border.
@@ -74,8 +99,8 @@ It does not claim an image and edit round-trip, or byte-identical rendering. See
 
 ## Testing
 
-- **55 Rust unit tests** cover the XMP/LRT/DNG parsers, the preset round trip, curves, render
-  invariants and export.
+- **57 Rust unit tests** cover the XMP/LRT/DNG parsers, the preset round trip, curves, render
+  invariants, patch blending, and export.
 - The host renderer (`core/examples/bench.rs`) mirrors `Preset.toParams()` from Kotlin, so the
   benchmark and the app run the same parameter mapping.
 - Host-vs-device parity is measured explicitly; the current noise floor is ΔE 0.71 / MAE 0.86 / 255
@@ -100,6 +125,7 @@ core/
 
 app/
   src/main/java/app/merona/photo/          Compose screens
+  src/main/java/app/merona/photo/ai/       model catalogue, downloads, ONNX Runtime, removal store
   src/main/java/app/merona/photo/camera/   Camera2 + GLES live filters
   src/main/java/app/merona/photo/ui/       editor, presets, crop, design system
 ```

@@ -8,7 +8,7 @@ import.
   <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust%20%2B%20wgpu-000000?logo=rust&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.8.37-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.0-blue">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -39,6 +39,27 @@ import.
   0 to 200 percent, save as preset, batch export, and an optional film border.
 - Camera: photo, video, and pro modes; multi-lens zoom; EV, shutter, ISO, white balance, and
   focus; live preset preview in the viewfinder.
+- Object removal: brush over an object, run a model on the phone, then keep the fill or run it
+  again. Accepted removals survive a restart, work with undo, and are blended into full-resolution
+  exports. The model weights are downloaded on demand, not bundled.
+
+## Object removal models
+
+Models run through ONNX Runtime on the phone. Nothing is uploaded. Download one in Settings, then
+pick it as the default. The editor lists the installed models and asks before the first use.
+
+| model | download | RAM | speed | best for |
+|---|---:|---:|---|---|
+| MI-GAN | 28 MB | 4 GB+ | 1 to 3 s | Small objects, streets, landscapes |
+| LaMa | 208 MB | 6 GB+ | 5 to 20 s | Large objects, busy backgrounds |
+| AOT-GAN | 61 MB | 4 GB+ | 1 to 4 s | Faces, skin, portraits |
+
+The first run loads the weights and takes longer. The source and licence for each model are shown
+in Settings. MI-GAN and AOT-GAN are MIT. LaMa is Apache-2.0.
+
+ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not offered. They need desktop-class
+GPUs and multi-gigabyte weights, so they cannot run on a phone in a reasonable time or memory
+budget. Listing them as downloads would be misleading.
 
 ## Preset compatibility
 
@@ -97,7 +118,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The Gradle build runs the host `cargo build`, generates the UniFFI Kotlin bindings, cross-compiles
-the Rust core for `arm64-v8a` and `x86_64` with `cargo ndk`, and packages the APK.
+the Rust core for `arm64-v8a` and `x86_64` with `cargo ndk`, and packages the APK. ONNX Runtime is
+included as a dependency; the removal weights are not. Download a model in Settings on first use.
 
 Core alone:
 
@@ -113,29 +135,31 @@ The `bench` example is the host renderer used by the colour benchmark.
 
 ```
 core/   Rust and wgpu. Preset parsing, image maths, the edit graph. No Android imports.
-app/    Kotlin and Compose. Screens, gestures, camera plumbing. No pixel maths.
+app/    Kotlin and Compose. Screens, gestures, camera plumbing, model inference.
 docs/   Benchmark, architecture, preset formats, design language.
 tools/  Host benchmark harness. The image corpus is not included.
 ```
 
-The boundary is UniFFI. Anything that touches pixels lives in `core/`, even when it would be
-shorter in Kotlin. The working space is linear-light f32 with wide-gamut ProPhoto-style primaries.
-Output is converted to sRGB at the end. The renderer is a single fragment pass.
+The boundary is UniFFI. Colour and pixel compositing live in `core/`, even when it would be
+shorter in Kotlin. Model download, mask rasterising, and ONNX Runtime calls live in `app/`. The
+working space is linear-light f32 with wide-gamut ProPhoto-style primaries. Output is converted to
+sRGB at the end. The renderer is a single fragment pass.
 
-More detail: [architecture](docs/ARCHITECTURE.md), [preset formats](docs/PRESETS.md),
-[design language](docs/DESIGN.md), [benchmark](docs/BENCHMARK.md), and
-[releasing](docs/RELEASING.md).
+More detail: [architecture](docs/ARCHITECTURE.md), [object removal](docs/OBJECT_REMOVAL.md),
+[preset formats](docs/PRESETS.md), [design language](docs/DESIGN.md),
+[benchmark](docs/BENCHMARK.md), and [releasing](docs/RELEASING.md).
 
 ## Status
 
-Current release: 0.8.37 (versionCode 58). The app is not on a store yet. Signed APKs are built
+Current release: 0.9.0 (versionCode 59). The app is not on a store yet. Signed APKs are built
 locally. Known gaps:
 
-- masking UI, healing, generative remove, and AI tools are not implemented;
+- object removal is the only AI tool; masking layers and healing are not implemented;
 - local adjustments in imported presets are applied globally;
 - three looks remain above 3 ΔE2000;
 - iOS and desktop shells are future ports of the same core.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Model and runtime notices are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

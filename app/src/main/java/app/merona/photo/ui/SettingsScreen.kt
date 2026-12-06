@@ -20,21 +20,34 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.merona.photo.ai.ModelRepository
 
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    onManageModels: () -> Unit = {},
 ) {
     val palette = MeronaColors
     val context = LocalContext.current
     val importedCount = remember { PresetStore.all(context).size }
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "0.9.0"
+    }
+    LaunchedEffect(Unit) { ModelRepository.init(context) }
+    val modelState by ModelRepository.state.collectAsStateWithLifecycle()
+    val defaultModel = ModelRepository.defaultModel()
 
     Column(
         modifier = Modifier
@@ -43,7 +56,7 @@ fun SettingsScreen(
     ) {
         ScreenHeader(
             title = "Settings",
-            subtitle = "Appearance and engine",
+            subtitle = "Appearance, models, and engine",
         )
 
         Column(
@@ -97,10 +110,24 @@ fun SettingsScreen(
             }
 
             SettingsGroup(title = "Tools & Models") {
+                val installedCount = modelState.installed.size
+                val subtitle = when {
+                    defaultModel != null ->
+                        "Default: ${defaultModel.name}, ${defaultModel.sizeLabel}"
+                    installedCount > 0 -> "$installedCount installed. Pick a default."
+                    else -> "Download a model on demand"
+                }
                 SettingRow(
-                    title = "Remove object model",
-                    subtitle = "On-device inpainting · local weights",
-                    trailing = { StatusPill(text = "Soon") },
+                    title = "Remove object models",
+                    subtitle = subtitle,
+                    trailing = {
+                        Text(
+                            text = if (defaultModel != null) "Manage" else "Set up",
+                            color = palette.accent,
+                            style = MeronaType.label,
+                        )
+                    },
+                    onClick = onManageModels,
                 )
             }
 
@@ -109,7 +136,7 @@ fun SettingsScreen(
                     title = "Render pipeline",
                     subtitle = "merona-core · Linear f32 · wgpu",
                     trailing = {
-                        Text("0.6.2", color = palette.muted, style = MeronaType.numeric)
+                        Text(versionName, color = palette.muted, style = MeronaType.numeric)
                     },
                 )
                 HorizontalDivider(
@@ -163,12 +190,16 @@ private fun SettingRow(
     title: String,
     subtitle: String,
     trailing: @Composable () -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     val palette = MeronaColors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,

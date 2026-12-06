@@ -365,6 +365,26 @@ pub fn image_resize(image: Arc<Image>, max_dim: u32) -> Arc<Image> {
     Arc::new(Image { inner: image.inner.downsample_to_fit(max_dim) })
 }
 
+/// Blend an RGBA8 sRGB patch (usually an inpainting result) into the image.
+///
+/// `patch` must be `width * height * 4` bytes in RGBA order. Alpha is the
+/// feathered hole mask, so transparent pixels leave the source untouched.
+#[uniffi::export]
+pub fn image_apply_patch(
+    image: Arc<Image>,
+    patch: Vec<u8>,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> Result<Arc<Image>, ImageError> {
+    image
+        .inner
+        .apply_patch(&patch, x, y, width, height)
+        .map(|inner| Arc::new(Image { inner }))
+        .map_err(|reason| ImageError::Decode { reason })
+}
+
 /// Lossless horizontal/vertical mirror flip.
 #[uniffi::export]
 pub fn image_flip(image: Arc<Image>, horizontal: bool, vertical: bool) -> Arc<Image> {

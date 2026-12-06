@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.merona.photo.ai.RemovalOp
+import app.merona.photo.ai.RemovalStore
 import uniffi.merona_core.EditParams
 import uniffi.merona_core.imageCrop
 import uniffi.merona_core.imageFlip
@@ -214,6 +216,7 @@ fun exportPhotoWithConfig(
     quarterTurns: Int = 0,
     flipH: Boolean = false,
     flipV: Boolean = false,
+    removals: List<RemovalOp> = emptyList(),
     config: ExportConfig = ExportConfig(),
 ): Pair<String, String> {
     var img = BitmapLoader.openWorkingImage(
@@ -222,6 +225,7 @@ fun exportPhotoWithConfig(
         decodeMaxEdge = config.resolution.maxEdge,
         workingMaxDim = config.resolution.maxEdge.toUInt(),
     ).image
+    img = RemovalStore.applyTo(img, removals)
     if (quarterTurns % 4 != 0) img = imageRotate90(img, (quarterTurns % 4).toUInt())
     if (flipH || flipV) img = imageFlip(img, flipH, flipV)
     val cropped = imageCrop(img, cropX, cropY, cropW, cropH, angle)

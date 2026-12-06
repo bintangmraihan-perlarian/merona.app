@@ -20,8 +20,8 @@ android {
         applicationId = "app.merona.photo"
         minSdk = 29
         targetSdk = 36
-        versionCode = 58
-        versionName = "0.8.37"
+        versionCode = 59
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -139,6 +139,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+
+    // On-device inpainting. Models are downloaded at runtime, not bundled.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

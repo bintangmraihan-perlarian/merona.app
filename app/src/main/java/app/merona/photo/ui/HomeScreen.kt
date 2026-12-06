@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.merona.photo.ai.RemovalStore
 import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -239,6 +240,7 @@ fun HomeScreen(
                             angle = snap?.cropAngle ?: 0f,
                             flipH = snap?.cropFlipH ?: false,
                             flipV = snap?.cropFlipV ?: false,
+                            removals = RemovalStore.load(context, photo.name),
                             config = config,
                         )
                         count++

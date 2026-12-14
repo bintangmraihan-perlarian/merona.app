@@ -95,12 +95,11 @@ object InpaintingEngine {
                     rotatedMask,
                 )
 
-                InpaintRuntime.LAMA_512, InpaintRuntime.FLOAT_512 -> runFloat(
+                InpaintRuntime.LAMA_512 -> runFloat(
                     sessionFor(modelPath.absolutePath),
                     rotatedSource,
                     rotatedMask,
                     model.outputScale,
-                    model.outputBias,
                 )
             }
         } catch (error: OutOfMemoryError) {
@@ -229,7 +228,6 @@ object InpaintingEngine {
         source: Bitmap,
         mask: Bitmap,
         outputScale: Float,
-        outputBias: Float,
     ): Bitmap {
         val resized = Bitmap.createScaledBitmap(source, TILE, TILE, true)
         val maskResized = Bitmap.createScaledBitmap(mask, TILE, TILE, true)
@@ -268,9 +266,9 @@ object InpaintingEngine {
                     buffer.rewind()
                     val out = IntArray(count)
                     for (i in 0 until count) {
-                        val r = (buffer.get() * outputScale + outputBias).coerceIn(0f, 255f).toInt()
-                        val g = (buffer.get() * outputScale + outputBias).coerceIn(0f, 255f).toInt()
-                        val b = (buffer.get() * outputScale + outputBias).coerceIn(0f, 255f).toInt()
+                        val r = (buffer.get() * outputScale).coerceIn(0f, 255f).toInt()
+                        val g = (buffer.get() * outputScale).coerceIn(0f, 255f).toInt()
+                        val b = (buffer.get() * outputScale).coerceIn(0f, 255f).toInt()
                         out[i] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
                     }
                     return Bitmap.createBitmap(out, TILE, TILE, Config.ARGB_8888)

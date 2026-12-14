@@ -348,6 +348,12 @@ object ModelRepository {
 
     private fun refreshInstalled() {
         if (!::appContext.isInitialized) return
+        val known = ModelCatalog.models.map { it.id }.toSet()
+        runCatching {
+            modelsRoot().listFiles()?.forEach { dir ->
+                if (dir.isDirectory && dir.name !in known) dir.deleteRecursively()
+            }
+        }
         val installed = ModelCatalog.models.filter { isInstalled(it) }.map { it.id }.toSet()
         var default = prefs.getString(KEY_DEFAULT, null)
         if (default != null && default !in installed) {

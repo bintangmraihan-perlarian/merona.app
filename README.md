@@ -8,7 +8,7 @@ import.
   <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust%20%2B%20wgpu-000000?logo=rust&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.0-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.1-blue">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -40,8 +40,10 @@ import.
 - Camera: photo, video, and pro modes; multi-lens zoom; EV, shutter, ISO, white balance, and
   focus; live preset preview in the viewfinder.
 - Object removal: brush over an object, run a model on the phone, then keep the fill or run it
-  again. Accepted removals survive a restart, work with undo, and are blended into full-resolution
-  exports. The model weights are downloaded on demand, not bundled.
+  again. One finger paints; two fingers zoom and drag the photo. The brush slider shows the live
+  size on the image and in source pixels. Accepted removals survive a restart, work with undo,
+  and are blended into full-resolution exports. The model weights are downloaded on demand, not
+  bundled.
 
 ## Object removal models
 
@@ -52,10 +54,9 @@ pick it as the default. The editor lists the installed models and asks before th
 |---|---:|---:|---|---|
 | MI-GAN | 28 MB | 4 GB+ | 1 to 3 s | Small objects, streets, landscapes |
 | LaMa | 208 MB | 6 GB+ | 5 to 20 s | Large objects, busy backgrounds |
-| AOT-GAN | 61 MB | 4 GB+ | 1 to 4 s | Faces, skin, portraits |
 
 The first run loads the weights and takes longer. The source and licence for each model are shown
-in Settings. MI-GAN and AOT-GAN are MIT. LaMa is Apache-2.0.
+in Settings. MI-GAN is MIT. LaMa is Apache-2.0.
 
 ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not offered. They need desktop-class
 GPUs and multi-gigabyte weights, so they cannot run on a phone in a reasonable time or memory
@@ -151,7 +152,7 @@ More detail: [architecture](docs/ARCHITECTURE.md), [object removal](docs/OBJECT_
 
 ## Status
 
-Current release: 0.9.0 (versionCode 59). The app is not on a store yet. Signed APKs are built
+Current release: 0.9.1 (versionCode 60). The app is not on a store yet. Signed APKs are built
 locally. Known gaps:
 
 - object removal is the only AI tool; masking layers and healing are not implemented;

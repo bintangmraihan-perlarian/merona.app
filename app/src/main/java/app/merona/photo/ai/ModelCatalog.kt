@@ -11,9 +11,6 @@ enum class InpaintRuntime {
 
     /** 512x512 float RGB in 0..1, mask 1 means hole, output 0..255. */
     LAMA_512,
-
-    /** 512x512 float RGB in 0..1, mask 1 means hole, output 0..1. */
-    FLOAT_512,
 }
 
 /**
@@ -34,7 +31,6 @@ data class InpaintModel(
     val modelFile: String,
     val runtime: InpaintRuntime,
     val outputScale: Float = 1f,
-    val outputBias: Float = 0f,
     val minRamGb: Int,
     val peakMemoryMb: Int,
     val speed: String,
@@ -49,7 +45,6 @@ data class InpaintModel(
 object ModelCatalog {
     const val MIGAN_ID = "migan"
     const val LAMA_ID = "lama"
-    const val AOT_ID = "aot"
 
     val models: List<InpaintModel> = listOf(
         InpaintModel(
@@ -97,30 +92,6 @@ object ModelCatalog {
             license = "Apache-2.0",
             sourceLabel = "Hugging Face: Carve/LaMa-ONNX",
             sourceUrl = "https://huggingface.co/Carve/LaMa-ONNX",
-        ),
-        InpaintModel(
-            id = AOT_ID,
-            name = "AOT-GAN",
-            summary = "Portrait and face fills",
-            description = "Aggregated Contextual Transformations, exported by Qualcomm for " +
-                "on-device use. This checkpoint was trained on CelebAHQ, so it is strongest on " +
-                "faces and portraits and weaker on open scenery. Fast on most phones.",
-            downloadUrl = "https://huggingface.co/qualcomm/AOT-GAN/resolve/" +
-                "39a25b2562a06e975552b6dfd4ed1ea523f23ed2/AOT-GAN.onnx",
-            sha256 = "2b169197f5ac2d6eae199822e75b2c27b13937d12876ede9491c6729dd217bba",
-            downloadBytes = 60_871_417L,
-            downloadFileName = "AOT-GAN.onnx",
-            modelFile = "AOT-GAN.onnx",
-            runtime = InpaintRuntime.FLOAT_512,
-            outputScale = 127.5f,
-            outputBias = 127.5f,
-            minRamGb = 4,
-            peakMemoryMb = 700,
-            speed = "1 to 4 seconds",
-            bestFor = "Faces, skin, portraits",
-            license = "MIT",
-            sourceLabel = "Hugging Face: qualcomm/AOT-GAN",
-            sourceUrl = "https://huggingface.co/qualcomm/AOT-GAN",
         ),
     )
 

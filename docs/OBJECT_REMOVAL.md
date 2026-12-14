@@ -9,7 +9,6 @@ in Settings, picks it as the default, then paints over an object in the editor.
 |---|---:|---:|---|---|---|
 | MI-GAN | 28 MB | 4 GB+ | 1 to 3 s | Small objects, streets, landscapes | MIT |
 | LaMa | 208 MB | 6 GB+ | 5 to 20 s | Large objects, busy backgrounds | Apache-2.0 |
-| AOT-GAN | 61 MB | 4 GB+ | 1 to 4 s | Faces, skin, portraits | MIT |
 
 The memory figures are total device RAM, not free RAM. The first run is slower because ONNX
 Runtime loads the graph. LaMa is the heaviest and can fail on a 6 GB phone under memory pressure;
@@ -20,7 +19,9 @@ Sources:
 - MI-GAN: `CardAnvilModels/MI-GAN-ONNX` on Hugging Face, an ONNX pipeline export of the Picsart
   MI-GAN model.
 - LaMa: `Carve/LaMa-ONNX` on Hugging Face, a 512x512 export of big-lama.
-- AOT-GAN: Qualcomm AI Hub Models, an ONNX export of AOT-GAN trained on CelebAHQ.
+
+AOT-GAN was removed in 0.9.1. Its public export was trained on CelebAHQ and filled general photos
+with black-and-white face artifacts. Any leftover AOT-GAN folder is deleted on first launch.
 
 Each download is pinned to a file and a SHA-256 digest. The model manager verifies the digest
 before installing. A damaged download is deleted and can be retried.
@@ -41,10 +42,13 @@ Deleting a model removes its directory. It does not touch the photos or the edit
 
 1. Open a photo, tap AI, then Object remover.
 2. If no model is installed, the editor offers to open Settings.
-3. Paint over the object. Brush size ranges from 2 to 16 percent of the short side. Undo stroke
-   and Clear are available before running.
+3. Paint over the object with one finger. Brush size ranges from 2 to 16 percent of the short
+   side. While the brush slider moves, a ring on the photo shows the projected size and the label
+   shows the source-pixel diameter. Two fingers pinch to zoom up to 6x and drag to move the photo;
+   one finger still paints at the current zoom. Undo stroke and Clear are available before
+   running.
 4. Tap Remove. The editor crops around the mask, runs the model once at 512x512, and shows the
-   result over the full frame.
+   result over the full frame at normal zoom.
 5. Keep commits the result. Run again repeats the same model and may return the same fill.
    Cancel returns to the mask.
 
@@ -66,7 +70,6 @@ softer than the surrounding photo.
 - One 512x512 tile per removal. Selections larger than roughly 400 px at working resolution lose
   detail. Split a very large object into several removals if the edge looks soft.
 - The models are deterministic. Run again is not a new random sample.
-- AOT-GAN is trained on faces. It is a poor choice for landscapes and architecture.
 - Masks are not saved after Keep. Only the accepted patch is stored.
 - ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not offered. They need desktop-class
   GPUs and multi-gigabyte weights, so they cannot run on a phone in a reasonable time or memory

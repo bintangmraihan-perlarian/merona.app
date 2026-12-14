@@ -1,6 +1,6 @@
 # Changelog
 
-Every signed build from **0.1.0** through **0.9.0**, newest first. The table is the short version:
+Every signed build from **0.1.0** through **0.9.1**, newest first. The table is the short version:
 what changed, when it was built, and the one measurable effect. Detailed write-ups live in
 [docs/BENCHMARK.md](docs/BENCHMARK.md) for the colour iterations.
 
@@ -9,6 +9,7 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 | Version | Built | What changed |
 |---|---|---|
+| 0.9.1 | 2026-12-14 22:30 | Object removal fixes. A live ring on the photo and a source-pixel diameter show the brush size while the slider moves. During masking, one finger paints, two fingers pinch to zoom up to 6x and drag the photo. AOT-GAN is removed because its face-only checkpoint filled general photos with black-and-white artifacts; leftover AOT-GAN files are deleted and the default clears. |
 | 0.9.0 | 2026-12-06 21:30 | Object removal. Brush a mask on the full frame, run a downloaded ONNX model on the phone, then keep the fill or run it again. Model manager in Settings lists MI-GAN (28 MB), LaMa (208 MB), and AOT-GAN (61 MB) with RAM, speed, source, and licence; weights download on demand and are checked against SHA-256. Accepted removals persist in a sidecar, participate in undo/redo, and are composited into full-resolution exports. ONNX Runtime 1.32 runs inference; patch blending stays in `merona-core`. 57 Rust tests. |
 | 0.8.37 | 2026-12-01 19:55 | Point-curve interpolation replaced piecewise-linear with monotone cubic (Fritsch-Carlson), which is what the reference editor uses: curve-only isolation pairs improve 4.12 / 3.68 / 3.07 / 2.91 → 3.05 / 2.76 / 2.36 / 2.43 dE; ΔE2000 3.162 → **3.145**, Tungsten 800 **3.82 → 3.62** |
 | 0.8.36 | 2026-12-01 04:05 | Clarity rebuilt as a broad (~0.5 % of short side) luminance local-contrast operator and Dehaze's black offset raised 0.10 → 0.16, both from isolation exports; positive sliders only; negative branches keep the old behaviour, so the 210 is unchanged at **3.162** |
@@ -71,6 +72,8 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 ## Notable releases
 
+- **0.9.1**: projected brush size, pinch zoom and pan while masking, and the broken face-only
+  AOT-GAN model removed.
 - **0.9.0**: on-device object removal with downloadable models, a model manager, persistent
   removals, and full-resolution export compositing.
 - **0.8.37**: monotone-cubic tone-curve interpolation; the 210-pair mean reaches **3.145**.

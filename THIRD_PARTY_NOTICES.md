@@ -42,13 +42,6 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 - ONNX export: https://huggingface.co/Carve/LaMa-ONNX
 - License: Apache-2.0
 
-## AOT-GAN
-
-- Model: Aggregated Contextual Transformations for High-Resolution Image Inpainting.
-- Source: https://github.com/researchmm/AOT-GAN-for-Inpainting
-- On-device export: https://huggingface.co/qualcomm/AOT-GAN
-- License: MIT
-
 ## Models not offered
 
 ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not downloaded or bundled. Their

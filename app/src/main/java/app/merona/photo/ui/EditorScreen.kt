@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -145,6 +147,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val PREVIEW_MAX = 2560u
@@ -277,6 +280,7 @@ private fun EditorScreenContent(
     val maskStrokes = remember { mutableStateListOf<MaskStroke>() }
     var activeStroke by remember { mutableStateOf<MaskStroke?>(null) }
     var brushSize by remember { mutableFloatStateOf(0.07f) }
+    var brushPreview by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var removalStage by remember { mutableStateOf("") }
     var candidate by remember { mutableStateOf<RemovalCandidate?>(null) }
@@ -486,6 +490,7 @@ private fun EditorScreenContent(
         maskStrokes.clear()
         activeStroke = null
         candidate = null
+        brushPreview = false
     }
 
     fun setRemovalList(ops: List<RemovalOp>, persist: Boolean = true) {
@@ -600,6 +605,10 @@ private fun EditorScreenContent(
                 )
             }.onSuccess {
                 candidate = it
+                zoom = 1f
+                panX = 0f
+                panY = 0f
+                brushPreview = false
                 notify("Check the result, then keep it or run again")
             }.onFailure {
                 notify(it.message ?: "Removal failed", error = true)
@@ -784,12 +793,19 @@ private fun EditorScreenContent(
                             )
                         }
                     } else if (tool == Tool.RemoveObject) {
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
                             Image(
                                 bitmap = shown.asImageBitmap(),
                                 contentDescription = "Object remover",
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoom
+                                        scaleY = zoom
+                                        translationX = panX
+                                        translationY = panY
+                                    },
                             )
                             if (candidate == null && !removing) {
                                 MaskOverlay(
@@ -798,8 +814,17 @@ private fun EditorScreenContent(
                                     brushSize = brushSize,
                                     fittedW = fittedW,
                                     fittedH = fittedH,
+                                    zoom = zoom,
+                                    panX = panX,
+                                    panY = panY,
+                                    showBrushPreview = brushPreview,
                                     onActive = { activeStroke = it },
                                     onStroke = { stroke -> maskStrokes.add(stroke) },
+                                    onTransform = { nextZoom, nextPanX, nextPanY ->
+                                        zoom = nextZoom
+                                        panX = nextPanX
+                                        panY = nextPanY
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -1319,6 +1344,8 @@ private fun EditorScreenContent(
                     model = activeAiModel ?: ModelRepository.defaultModel(),
                     brushSize = brushSize,
                     onBrushSize = { brushSize = it },
+                    onBrushDragging = { brushPreview = it },
+                    imageShortSidePx = loaded?.let { min(it.origWidth, it.origHeight) } ?: 0,
                     strokeCount = maskStrokes.size,
                     removing = removing,
                     stage = removalStage,
@@ -1346,7 +1373,10 @@ private fun EditorScreenContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ToolButton("Presets", Icons.Rounded.PhotoFilter, tool == Tool.Presets) {
-                        if (tool == Tool.RemoveObject) clearRemovalDraft()
+                        if (tool == Tool.RemoveObject) {
+                            clearRemovalDraft()
+                            zoom = 1f; panX = 0f; panY = 0f
+                        }
                         tool = if (tool == Tool.Presets) Tool.None else Tool.Presets
                     }
                     ToolButton("Crop", Icons.Rounded.Crop, tool == Tool.Crop) {
@@ -1355,7 +1385,10 @@ private fun EditorScreenContent(
                         zoom = 1f; panX = 0f; panY = 0f
                     }
                     ToolButton("Edit", Icons.Rounded.Tune, tool == Tool.Edit) {
-                        if (tool == Tool.RemoveObject) clearRemovalDraft()
+                        if (tool == Tool.RemoveObject) {
+                            clearRemovalDraft()
+                            zoom = 1f; panX = 0f; panY = 0f
+                        }
                         tool = if (tool == Tool.Edit) Tool.None else Tool.Edit
                     }
                     ToolButton("Mask", Icons.Rounded.Brush, active = false, soon = true) {
@@ -1367,6 +1400,9 @@ private fun EditorScreenContent(
                         tool == Tool.Ai || tool == Tool.RemoveObject,
                     ) {
                         if (tool == Tool.Ai || tool == Tool.RemoveObject) {
+                            if (tool == Tool.RemoveObject) {
+                                zoom = 1f; panX = 0f; panY = 0f
+                            }
                             tool = Tool.None
                             clearRemovalDraft()
                         } else {
@@ -2341,6 +2377,8 @@ private fun ObjectRemovalPanel(
     model: InpaintModel?,
     brushSize: Float,
     onBrushSize: (Float) -> Unit,
+    onBrushDragging: (Boolean) -> Unit,
+    imageShortSidePx: Int,
     strokeCount: Int,
     removing: Boolean,
     stage: String,
@@ -2417,7 +2455,7 @@ private fun ObjectRemovalPanel(
 
                 else -> {
                     Text(
-                        "Large areas may look soft. Remove a big object in smaller pieces.",
+                        "One finger paints, two fingers zoom and drag. Big areas may look soft.",
                         color = palette.muted,
                         style = MeronaType.bodySmall,
                         modifier = Modifier.padding(top = 6.dp),
@@ -2427,8 +2465,11 @@ private fun ObjectRemovalPanel(
                         value = brushSize,
                         range = 0.02f..0.16f,
                         defaultValue = 0.07f,
-                        display = { "${(it * 100).toInt()}%" },
+                        display = {
+                            "≈ ${(it * 2f * imageShortSidePx).roundToInt()} px"
+                        },
                         onChange = onBrushSize,
+                        onDragging = onBrushDragging,
                     )
                     Row(
                         modifier = Modifier
@@ -2515,72 +2556,152 @@ private fun MaskOverlay(
     brushSize: Float,
     fittedW: Dp,
     fittedH: Dp,
+    zoom: Float,
+    panX: Float,
+    panY: Float,
+    showBrushPreview: Boolean,
     onActive: (MaskStroke?) -> Unit,
     onStroke: (MaskStroke) -> Unit,
+    onTransform: (Float, Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val drawW = with(density) { fittedW.toPx() }
     val drawH = with(density) { fittedH.toPx() }
+    val currentBrushSize by rememberUpdatedState(brushSize)
+    val currentZoom by rememberUpdatedState(zoom)
+    val currentPanX by rememberUpdatedState(panX)
+    val currentPanY by rememberUpdatedState(panY)
+    val currentOnTransform by rememberUpdatedState(onTransform)
 
     Canvas(
-        modifier = modifier.pointerInput(drawW, drawH, brushSize) {
+        modifier = modifier.pointerInput(drawW, drawH) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                val imageLeft = (size.width - drawW) / 2f
+                val imageTop = (size.height - drawH) / 2f
+                val boxCenterX = size.width / 2f
+                val boxCenterY = size.height / 2f
+                var zoomValue = currentZoom
+                var panValueX = currentPanX
+                var panValueY = currentPanY
+
                 fun map(position: Offset): Offset {
-                    val left = (size.width - drawW) / 2f
-                    val top = (size.height - drawH) / 2f
+                    val localX = boxCenterX + (position.x - boxCenterX - panValueX) / zoomValue
+                    val localY = boxCenterY + (position.y - boxCenterY - panValueY) / zoomValue
                     return Offset(
-                        ((position.x - left) / drawW).coerceIn(0f, 1f),
-                        ((position.y - top) / drawH).coerceIn(0f, 1f),
+                        ((localX - imageLeft) / drawW).coerceIn(0f, 1f),
+                        ((localY - imageTop) / drawH).coerceIn(0f, 1f),
                     )
                 }
 
-                var stroke = MaskStroke(listOf(map(down.position)), brushSize)
+                fun applyTransform(gestureZoom: Float, pan: Offset) {
+                    zoomValue = (zoomValue * gestureZoom).coerceIn(1f, 6f)
+                    if (zoomValue <= 1.01f) {
+                        zoomValue = 1f
+                        panValueX = 0f
+                        panValueY = 0f
+                    } else {
+                        val maxPanX = size.width * (zoomValue - 1f) / 2f
+                        val maxPanY = size.height * (zoomValue - 1f) / 2f
+                        panValueX = (panValueX + pan.x).coerceIn(-maxPanX, maxPanX)
+                        panValueY = (panValueY + pan.y).coerceIn(-maxPanY, maxPanY)
+                    }
+                    currentOnTransform(zoomValue, panValueX, panValueY)
+                }
+
+                var stroke = MaskStroke(listOf(map(down.position)), currentBrushSize)
+                var drawing = true
+                var transformed = false
                 onActive(stroke)
                 down.consume()
                 while (true) {
                     val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    val point = map(change.position)
-                    if ((point - stroke.points.last()).getDistance() > 0.002f) {
-                        stroke = stroke.copy(points = stroke.points + point)
-                        onActive(stroke)
+                    val pressedCount = event.changes.count { it.pressed }
+                    if (pressedCount == 0) break
+                    if (pressedCount >= 2) {
+                        if (drawing) {
+                            drawing = false
+                            onActive(null)
+                        }
+                        transformed = true
+                        applyTransform(event.calculateZoom(), event.calculatePan())
+                        event.changes.forEach { if (it.pressed) it.consume() }
+                    } else if (transformed) {
+                        applyTransform(1f, event.calculatePan())
+                        event.changes.forEach { if (it.pressed) it.consume() }
+                    } else if (drawing) {
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val point = map(change.position)
+                        if ((point - stroke.points.last()).getDistance() > 0.002f) {
+                            stroke = stroke.copy(points = stroke.points + point)
+                            onActive(stroke)
+                        }
+                        change.consume()
                     }
-                    change.consume()
                 }
-                onStroke(stroke)
+                if (drawing) onStroke(stroke)
                 onActive(null)
             }
         },
     ) {
-        val left = (size.width - drawW) / 2f
-        val top = (size.height - drawH) / 2f
-        val radiusPx = (brushSize * min(drawW, drawH))
+        val imageLeft = (size.width - drawW) / 2f
+        val imageTop = (size.height - drawH) / 2f
+        val imageCenter = Offset(size.width / 2f, size.height / 2f)
         val all = if (active != null) strokes + active else strokes
-        all.forEach { stroke ->
-            val width = stroke.radius * min(drawW, drawH) * 2f
-            val path = Path()
-            stroke.points.forEachIndexed { index, point ->
-                val x = left + point.x * drawW
-                val y = top + point.y * drawH
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        withTransform({
+            translate(panX, panY)
+            scale(zoom, zoom, imageCenter)
+        }) {
+            all.forEach { stroke ->
+                val strokeRadius = stroke.radius * min(drawW, drawH)
+                val path = Path()
+                stroke.points.forEachIndexed { index, point ->
+                    val x = imageLeft + point.x * drawW
+                    val y = imageTop + point.y * drawH
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                if (stroke.points.size == 1) {
+                    val point = stroke.points.first()
+                    drawCircle(
+                        color = Color(0xFFFF3B30).copy(alpha = 0.38f),
+                        radius = strokeRadius,
+                        center = Offset(imageLeft + point.x * drawW, imageTop + point.y * drawH),
+                    )
+                } else {
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFFF3B30).copy(alpha = 0.38f),
+                        style = Stroke(
+                            width = strokeRadius * 2f,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                }
             }
-            if (stroke.points.size == 1) {
-                val point = stroke.points.first()
-                drawCircle(
-                    color = Color(0xFFFF3B30).copy(alpha = 0.38f),
-                    radius = radiusPx,
-                    center = Offset(left + point.x * drawW, top + point.y * drawH),
-                )
-            } else {
-                drawPath(
-                    path = path,
-                    color = Color(0xFFFF3B30).copy(alpha = 0.38f),
-                    style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
+        }
+        if (showBrushPreview && active == null) {
+            val previewCenter = Offset(imageCenter.x + panX, imageCenter.y + panY)
+            val previewRadius = brushSize * min(drawW, drawH) * zoom
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.55f),
+                radius = previewRadius,
+                center = previewCenter,
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.95f),
+                radius = previewRadius,
+                center = previewCenter,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.95f),
+                radius = 2.dp.toPx(),
+                center = previewCenter,
+            )
         }
     }
 }

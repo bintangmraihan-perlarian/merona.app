@@ -43,7 +43,7 @@ fun SettingsScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.9.0"
+        }.getOrNull() ?: "0.9.1"
     }
     LaunchedEffect(Unit) { ModelRepository.init(context) }
     val modelState by ModelRepository.state.collectAsStateWithLifecycle()

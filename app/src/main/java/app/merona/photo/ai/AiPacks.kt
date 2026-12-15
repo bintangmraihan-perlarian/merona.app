@@ -1,0 +1,172 @@
+package app.merona.photo.ai
+
+/** One file inside a downloadable AI feature pack. */
+data class AiPackFile(
+    val fileName: String,
+    val url: String,
+    val sha256: String,
+    val bytes: Long,
+)
+
+/** A downloadable feature pack. Packs are never bundled in the APK. */
+data class AiModelPack(
+    val id: String,
+    val name: String,
+    val summary: String,
+    val description: String,
+    val files: List<AiPackFile>,
+    val minRamGb: Int,
+    val speed: String,
+    val bestFor: String,
+    val license: String,
+    val sourceLabel: String,
+    val sourceUrl: String,
+) {
+    val downloadBytes: Long get() = files.sumOf { it.bytes }
+    val sizeLabel: String get() = formatBytes(downloadBytes)
+}
+
+object AiPackCatalog {
+    const val PORTRAIT_ID = "portrait-depth"
+    const val DETAIL_ID = "detail-2x"
+    const val LOWLIGHT_ID = "clean-detail"
+    const val SKY_ID = "sky-grade"
+
+    const val MODNET_FILE = "modnet.onnx"
+    const val DEPTH_FILE = "depth_v2_small.onnx"
+    const val U2NETP_FILE = "u2netp.onnx"
+    const val DETAIL_DN50_FILE = "realesr_dn50.onnx"
+    const val DETAIL_WDN_FILE = "realesr_wdn.onnx"
+    const val DETAIL_X4V3_FILE = "realesr_x4v3.onnx"
+    const val LOWLIGHT_FILE = "retinexformer_lol_v2_real.onnx"
+    const val SKY_FILE = "skywater_segformer_b2_fp32.onnx"
+
+    val packs: List<AiModelPack> = listOf(
+        AiModelPack(
+            id = PORTRAIT_ID,
+            name = "Portrait & Depth",
+            summary = "Subject matte, depth map, and object mask",
+            description = "MODNet finds soft portrait edges and hair. Depth Anything V2 " +
+                "Small maps near and far for focus effects and portrait lighting. U2Netp " +
+                "adds a light single-object mask for non-portrait photos. Runs one model " +
+                "at a time so 4 GB phones only need one session in memory.",
+            files = listOf(
+                AiPackFile(
+                    fileName = MODNET_FILE,
+                    url = "https://huggingface.co/Xenova/modnet/resolve/" +
+                        "fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx",
+                    sha256 = "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
+                    bytes = 25_888_640L,
+                ),
+                AiPackFile(
+                    fileName = DEPTH_FILE,
+                    url = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/" +
+                        "4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
+                    sha256 = "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+                    bytes = 99_060_839L,
+                ),
+                AiPackFile(
+                    fileName = U2NETP_FILE,
+                    url = "https://huggingface.co/BritishWerewolf/U-2-Netp/resolve/" +
+                        "7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8/onnx/model.onnx",
+                    sha256 = "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+                    bytes = 4_574_861L,
+                ),
+            ),
+            minRamGb = 4,
+            speed = "2 to 5 seconds first analysis",
+            bestFor = "Portrait blur, depth lighting, cutout",
+            license = "Apache-2.0",
+            sourceLabel = "Hugging Face: Xenova/modnet, onnx-community/depth-anything-v2-small, BritishWerewolf/U-2-Netp",
+            sourceUrl = "https://huggingface.co/Xenova/modnet",
+        ),
+        AiModelPack(
+            id = DETAIL_ID,
+            name = "Detail 2x",
+            summary = "AI detail boost and 2x upscale",
+            description = "Real-ESRGAN General x4v3 with three texture levels: balanced, " +
+                "keep texture, and strong cleanup. The 4x model runs on tiles; Detail Boost " +
+                "returns to the original size and Detail 2x writes double dimensions. CPU " +
+                "cost is high, so large photos should be cropped first.",
+            files = listOf(
+                AiPackFile(
+                    fileName = DETAIL_DN50_FILE,
+                    url = "https://huggingface.co/openpixels-app/browser-models/resolve/" +
+                        "ec1d34d7c217d83d825ccaa653a17d6c0dd8339b/realesr_general_x4v3_dn50.onnx",
+                    sha256 = "b345bc59c38dbb78d871b5adf9519c475fe243c198f70cc9d0b97a464715d50b",
+                    bytes = 4_866_422L,
+                ),
+                AiPackFile(
+                    fileName = DETAIL_WDN_FILE,
+                    url = "https://huggingface.co/openpixels-app/browser-models/resolve/" +
+                        "ec1d34d7c217d83d825ccaa653a17d6c0dd8339b/realesr_general_wdn_x4v3.onnx",
+                    sha256 = "be536211515f088de05f1aa799a8079e92f49978b47aad6cec007f9fca62bb68",
+                    bytes = 4_866_422L,
+                ),
+                AiPackFile(
+                    fileName = DETAIL_X4V3_FILE,
+                    url = "https://huggingface.co/openpixels-app/browser-models/resolve/" +
+                        "ec1d34d7c217d83d825ccaa653a17d6c0dd8339b/realesr_general_x4v3.onnx",
+                    sha256 = "0e121299bf9b23a764d3f9e2120d0d0727d5ac5032e03a46cb78d28bcc7c6872",
+                    bytes = 4_866_422L,
+                ),
+            ),
+            minRamGb = 4,
+            speed = "Depends on crop size",
+            bestFor = "Small photos, crops, old scans",
+            license = "BSD-3-Clause",
+            sourceLabel = "Hugging Face: openpixels-app/browser-models",
+            sourceUrl = "https://huggingface.co/openpixels-app/browser-models",
+        ),
+        AiModelPack(
+            id = LOWLIGHT_ID,
+            name = "Clean Detail",
+            summary = "Low-light exposure and color recovery",
+            description = "Retinexformer low-light enhancement, exported to ONNX. It is gated " +
+                "so already bright photos stay untouched, and a strength slider blends the " +
+                "correction over the original texture. Also available as a capture-time camera " +
+                "step that stays editable in the sidecar.",
+            files = listOf(
+                AiPackFile(
+                    fileName = LOWLIGHT_FILE,
+                    url = "https://raw.githubusercontent.com/Kazuhito00/Retinexformer-ONNX-Sample/" +
+                        "f5316eff1503bbb9d24876317d2864b6cd44b573/onnx_models/" +
+                        "retinexformer_lol_v2_real.onnx",
+                    sha256 = "2ea4c406329c4835480607b6fcafbdffcc38e74ae6066ca1bcfb28bd85cbdcf5",
+                    bytes = 6_811_759L,
+                ),
+            ),
+            minRamGb = 4,
+            speed = "2 to 8 seconds",
+            bestFor = "Night, indoor, underexposed photos",
+            license = "MIT (code); check dataset notices",
+            sourceLabel = "GitHub: Kazuhito00/Retinexformer-ONNX-Sample",
+            sourceUrl = "https://github.com/Kazuhito00/Retinexformer-ONNX-Sample",
+        ),
+        AiModelPack(
+            id = SKY_ID,
+            name = "Sky Grade",
+            summary = "Sky mask for grading and sky swap",
+            description = "SkyWater SegFormer B2 finds the sky and separates water and people. " +
+                "The soft mask feeds sky-only grading controls and Merona Skies replacement. " +
+                "No sky detected means the tool stays off with a clear message.",
+            files = listOf(
+                AiPackFile(
+                    fileName = SKY_FILE,
+                    url = "https://huggingface.co/Realcat/skywater_seg/resolve/" +
+                        "dac255883ec5faf508561a47172096bfd8708db0/skywater_segformer_b2_fp32.onnx",
+                    sha256 = "e4e9a6927c2d910c3243f86e392b18da715b41c03e6e6f41672f8f6b8eaa71b5",
+                    bytes = 99_310_780L,
+                ),
+            ),
+            minRamGb = 4,
+            speed = "1 to 3 seconds first analysis",
+            bestFor = "Outdoor skies, clouds, horizons",
+            license = "MIT (confirm upstream notice)",
+            sourceLabel = "Hugging Face: Realcat/skywater_seg",
+            sourceUrl = "https://huggingface.co/Realcat/skywater_seg",
+        ),
+    )
+
+    fun byId(id: String?): AiModelPack? = packs.firstOrNull { it.id == id }
+}

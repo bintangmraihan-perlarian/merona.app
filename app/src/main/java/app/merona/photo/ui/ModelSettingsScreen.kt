@@ -43,6 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.merona.photo.ai.AiModelPack
+import app.merona.photo.ai.AiPackCatalog
+import app.merona.photo.ai.AiPackRepository
+import app.merona.photo.ai.AiPackUiState
 import app.merona.photo.ai.DeviceMemory
 import app.merona.photo.ai.DeviceMemoryReader
 import app.merona.photo.ai.DownloadState
@@ -57,11 +61,16 @@ import app.merona.photo.ai.formatBytes
 fun ModelSettingsScreen(onBack: () -> Unit) {
     val palette = MeronaColors
     val context = LocalContext.current
-    LaunchedEffect(Unit) { ModelRepository.init(context) }
+    LaunchedEffect(Unit) {
+        ModelRepository.init(context)
+        AiPackRepository.init(context)
+    }
     val state by ModelRepository.state.collectAsStateWithLifecycle()
+    val packState by AiPackRepository.state.collectAsStateWithLifecycle()
     val memory = remember { DeviceMemoryReader.read(context) }
     var wifiOnly by remember { mutableStateOf(ModelRepository.wifiOnly()) }
     var deleteTarget by remember { mutableStateOf<InpaintModel?>(null) }
+    var packDeleteTarget by remember { mutableStateOf<AiModelPack?>(null) }
     var defaultPrompt by remember { mutableStateOf<InpaintModel?>(null) }
     var previousInstalled by remember { mutableStateOf<Set<String>?>(null) }
 
@@ -84,7 +93,7 @@ fun ModelSettingsScreen(onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
     ) {
         ScreenHeader(
-            title = "Remove object models",
+            title = "AI models",
             subtitle = "Downloaded on demand. They run offline.",
             leading = {
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
@@ -100,12 +109,19 @@ fun ModelSettingsScreen(onBack: () -> Unit) {
         ) {
             DeviceCard(
                 memory = memory,
-                storage = state.storageBytes,
+                storage = state.storageBytes + packState.storageBytes,
                 wifiOnly = wifiOnly,
                 onWifiOnly = {
                     wifiOnly = it
                     ModelRepository.setWifiOnly(it)
                 },
+            )
+
+            Text(
+                "Object removal models",
+                color = palette.muted,
+                style = MeronaType.label,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
 
             if (state.installed.isNotEmpty() && state.defaultId == null) {
@@ -146,11 +162,30 @@ fun ModelSettingsScreen(onBack: () -> Unit) {
                     )
                 }
 
+            Text(
+                "AI feature packs",
+                color = palette.muted,
+                style = MeronaType.label,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+            )
+
+            AiPackCatalog.packs.forEach { pack ->
+                PackCard(
+                    pack = pack,
+                    state = packState,
+                    memory = memory,
+                    onDownload = { AiPackRepository.download(pack.id) },
+                    onRetry = { AiPackRepository.retry(pack.id) },
+                    onCancel = { AiPackRepository.cancel(pack.id) },
+                    onDelete = { packDeleteTarget = pack },
+                )
+            }
+
             InfoCard(
-                title = "Not offered on mobile",
-                body = "ZITS, MAT, Stable Diffusion inpainting and Flux Fill need desktop-class " +
-                    "GPUs and multi-gigabyte weights. They are not listed as downloads because " +
-                    "they cannot run here in a reasonable time or memory budget.",
+                title = "How downloads work",
+                body = "Each pack is fetched from its pinned source over DownloadManager, " +
+                    "checked against SHA-256, then run offline. Nothing is bundled in the APK. " +
+                    "You can delete any pack at any time.",
             )
         }
     }
@@ -173,6 +208,30 @@ fun ModelSettingsScreen(onBack: () -> Unit) {
         ) {
             Text(
                 "The weights are removed from this phone. You can download them again later.",
+                color = palette.muted,
+                style = MeronaType.body,
+            )
+        }
+    }
+
+    packDeleteTarget?.let { pack ->
+        LiquidGlassDialog(
+            title = "Delete ${pack.name}?",
+            onDismiss = { packDeleteTarget = null },
+            actions = {
+                TextButton(onClick = { packDeleteTarget = null }) {
+                    Text("Cancel", color = palette.muted, style = MeronaType.label)
+                }
+                TextButton(onClick = {
+                    AiPackRepository.delete(pack.id)
+                    packDeleteTarget = null
+                }) {
+                    Text("Delete", color = palette.danger, style = MeronaType.label)
+                }
+            },
+        ) {
+            Text(
+                "The ${pack.sizeLabel} pack is removed from this phone. Your edits and photos stay intact.",
                 color = palette.muted,
                 style = MeronaType.body,
             )
@@ -243,8 +302,10 @@ private fun DeviceCard(
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Download over Wi-Fi only", color = palette.text, style = MeronaType.body)
                 Text(
-                    "Largest model is ${formatBytes(ModelCatalog.models.maxOf { it.downloadBytes })}. " +
-                        "Mobile data is opt-in.",
+                    "Largest download is ${formatBytes(maxOf(
+                        ModelCatalog.models.maxOf { it.downloadBytes },
+                        AiPackCatalog.packs.maxOf { it.downloadBytes },
+                    ))}. Mobile data is opt-in.",
                     color = palette.muted,
                     style = MeronaType.bodySmall,
                 )
@@ -456,6 +517,172 @@ private fun ModelCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
+                    ActionPill("Download", primary = true, onClick = onDownload, icon = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackCard(
+    pack: AiModelPack,
+    state: AiPackUiState,
+    memory: DeviceMemory,
+    onDownload: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = MeronaColors
+    val context = LocalContext.current
+    val installed = pack.id in state.installed
+    val download = state.downloads[pack.id]
+    val warning = if (memory.totalGb + 0.15f < pack.minRamGb) {
+        "This phone may run out of memory with ${pack.name}. It asks for about ${pack.minRamGb} GB of RAM."
+    } else null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(palette.surface)
+            .border(
+                1.dp,
+                if (installed) palette.accent.copy(alpha = 0.35f) else palette.hairline,
+                RoundedCornerShape(18.dp),
+            )
+            .padding(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(pack.name, color = palette.text, style = MeronaType.sectionTitle)
+                    Spacer(Modifier.size(8.dp))
+                    if (installed) StatusPill("Installed")
+                }
+                Text(
+                    pack.summary,
+                    color = palette.muted,
+                    style = MeronaType.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Text(pack.sizeLabel, color = palette.muted, style = MeronaType.numericSmall)
+        }
+        Text(
+            pack.description,
+            color = palette.text.copy(alpha = 0.82f),
+            style = MeronaType.bodySmall,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Spec("RAM", "${pack.minRamGb} GB+")
+            Spec("Speed", pack.speed)
+            Spec("License", pack.license)
+        }
+        Text(
+            "Best for: ${pack.bestFor}",
+            color = palette.muted,
+            style = MeronaType.bodySmall,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            "${pack.files.size} file${if (pack.files.size == 1) "" else "s"}: " +
+                pack.files.joinToString(", ") { it.fileName },
+            color = palette.subtle,
+            style = MeronaType.labelSmall,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (warning != null) {
+            Text(
+                warning,
+                color = palette.danger,
+                style = MeronaType.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .clickable {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pack.sourceUrl)))
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = null,
+                tint = palette.subtle,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(pack.sourceLabel, color = palette.subtle, style = MeronaType.labelSmall)
+        }
+        HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 12.dp))
+        when {
+            download?.status == DownloadStatus.VERIFYING -> {
+                Text("Checking downloads", color = palette.muted, style = MeronaType.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                ProgressBar(if (download.totalBytes > 0) download.downloadedBytes.toFloat() / download.totalBytes else 1f)
+            }
+            download != null && download.status != DownloadStatus.FAILED -> {
+                val label = when (download.status) {
+                    DownloadStatus.PAUSED -> download.message
+                    else -> "Downloading ${(download.fraction * 100).toInt()}%"
+                }
+                Text(label, color = palette.muted, style = MeronaType.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                ProgressBar(download.fraction)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onCancel) {
+                        Text("Cancel", color = palette.muted, style = MeronaType.label)
+                    }
+                }
+            }
+            download?.status == DownloadStatus.FAILED -> {
+                Text(
+                    download.message.ifBlank { "The download failed" },
+                    color = palette.danger,
+                    style = MeronaType.bodySmall,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onRetry) {
+                        Text("Try again", color = palette.accent, style = MeronaType.label)
+                    }
+                }
+            }
+            installed -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Ready for editing", color = palette.muted, style = MeronaType.bodySmall)
+                    TextButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete ${pack.name}",
+                            tint = palette.danger,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            else -> {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     ActionPill("Download", primary = true, onClick = onDownload, icon = true)
                 }
             }

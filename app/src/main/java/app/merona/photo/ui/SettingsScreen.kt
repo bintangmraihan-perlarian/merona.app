@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.merona.photo.ai.AiPackRepository
 import app.merona.photo.ai.ModelRepository
 
 @Composable
@@ -43,10 +44,14 @@ fun SettingsScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.9.2"
+        }.getOrNull() ?: "0.9.3"
     }
-    LaunchedEffect(Unit) { ModelRepository.init(context) }
+    LaunchedEffect(Unit) {
+        ModelRepository.init(context)
+        AiPackRepository.init(context)
+    }
     val modelState by ModelRepository.state.collectAsStateWithLifecycle()
+    val packState by AiPackRepository.state.collectAsStateWithLifecycle()
     val defaultModel = ModelRepository.defaultModel()
 
     Column(
@@ -111,18 +116,20 @@ fun SettingsScreen(
 
             SettingsGroup(title = "Tools & Models") {
                 val installedCount = modelState.installed.size
+                val packsReady = packState.installed.size
                 val subtitle = when {
                     defaultModel != null ->
-                        "Default: ${defaultModel.name}, ${defaultModel.sizeLabel}"
-                    installedCount > 0 -> "$installedCount installed. Pick a default."
-                    else -> "Download a model on demand"
+                        "Removal: ${defaultModel.name} · $packsReady AI packs ready"
+                    installedCount > 0 || packsReady > 0 ->
+                        "$installedCount removal models · $packsReady AI packs"
+                    else -> "Download models and AI feature packs on demand"
                 }
                 SettingRow(
-                    title = "Remove object models",
+                    title = "AI models",
                     subtitle = subtitle,
                     trailing = {
                         Text(
-                            text = if (defaultModel != null) "Manage" else "Set up",
+                            text = "Manage",
                             color = palette.accent,
                             style = MeronaType.label,
                         )

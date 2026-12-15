@@ -90,6 +90,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.merona.photo.ai.AiEdits
+import app.merona.photo.ai.AiEffects
+import app.merona.photo.ai.AiPackRepository
+import app.merona.photo.ai.AiStore
+import app.merona.photo.ai.CleanDetailState
 import app.merona.photo.ui.BitmapLoader
 import app.merona.photo.ui.MeronaColors
 import app.merona.photo.ui.MeronaType
@@ -186,6 +191,8 @@ private fun CameraScreenContent(
         val idx = if (savedName.isNullOrEmpty()) -1 else presets.indexOfFirst { it.name == savedName }
         mutableIntStateOf(idx)
     }
+    var lowLightAi by remember { mutableStateOf(camPrefs.getBoolean("lowLightAi", false)) }
+    LaunchedEffect(Unit) { AiPackRepository.init(context) }
 
     // Multi-lens / hardware zoom state.
     var zoomRatio by remember { mutableFloatStateOf(1f) }
@@ -263,7 +270,7 @@ private fun CameraScreenContent(
     }
 
     // Persist camera settings whenever the user changes them.
-    LaunchedEffect(mode, flash, grid, timer, ratioIndex, filterIndex, presets) {
+    LaunchedEffect(mode, flash, grid, timer, ratioIndex, filterIndex, lowLightAi, presets) {
         val filterName = if (filterIndex >= 0) presets.getOrNull(filterIndex)?.name ?: "" else ""
         camPrefs.edit()
             .putString("mode", mode.name)
@@ -272,6 +279,7 @@ private fun CameraScreenContent(
             .putString("timer", timer.name)
             .putInt("ratioIndex", ratioIndex)
             .putString("filterName", filterName)
+            .putBoolean("lowLightAi", lowLightAi)
             .apply()
     }
 
@@ -659,6 +667,19 @@ private fun CameraScreenContent(
                     }
                     notify("Timer ${timer.label}")
                 }
+                GlassIconButton(
+                    Icons.Rounded.LightMode,
+                    "Low-light AI",
+                    active = lowLightAi,
+                    modifier = rotModifier,
+                ) {
+                    lowLightAi = !lowLightAi
+                    if (lowLightAi && !AiEffects.cleanDetailPackReady()) {
+                        notify("Download Clean Detail pack to use on capture", error = true)
+                    } else {
+                        notify(if (lowLightAi) "Low-light AI applies on capture" else "Low-light AI off")
+                    }
+                }
             }
         }
 
@@ -859,6 +880,7 @@ private fun CameraScreenContent(
                                             aspect,
                                             filterParams,
                                             filterPreset?.name,
+                                            lowLightAi,
                                         )
                                     }
                                 }
@@ -1214,6 +1236,7 @@ private fun captureStill(
     targetAspect: Float,
     params: EditParams?,
     presetName: String?,
+    lowLightAi: Boolean,
 ): GalleryPhoto {
     val temp = File(context.cacheDir, "shot-${System.currentTimeMillis()}.jpg")
     val latch = CountDownLatch(1)
@@ -1247,11 +1270,12 @@ private fun captureStill(
         val srcAspect = source.width.toFloat() / source.height.toFloat().coerceAtLeast(1f)
         val needsCrop = abs(srcAspect - targetAspect) > 0.03f
         val filtered = params != null
+        val lowLight = lowLightAi && AiEffects.cleanDetailPackReady()
 
         // Home keeps the original capture; MediaStore gets the finished look below.
         temp.copyTo(localFile, overwrite = true)
 
-        if (!filtered && !needsCrop) {
+        if (!filtered && !needsCrop && !lowLight) {
             resolver.openOutputStream(uri)?.use { out ->
                 temp.inputStream().use { it.copyTo(out) }
             } ?: throw IllegalStateException("Could not open output stream")
@@ -1264,7 +1288,7 @@ private fun captureStill(
             if (needsCrop) {
                 image = imageCropAspect(image, targetAspect)
             }
-            val finalBmp = if (params != null) {
+            var finalBmp = if (params != null) {
                 val out = imageRender(image, params)
                 Bitmap.createBitmap(image.width().toInt(), image.height().toInt(), Bitmap.Config.ARGB_8888).apply {
                     copyPixelsFromBuffer(ByteBuffer.wrap(out))
@@ -1274,6 +1298,20 @@ private fun captureStill(
                 Bitmap.createBitmap(image.width().toInt(), image.height().toInt(), Bitmap.Config.ARGB_8888).apply {
                     copyPixelsFromBuffer(ByteBuffer.wrap(out))
                 }
+            }
+            if (lowLight) {
+                finalBmp = AiEffects.apply(
+                    context,
+                    name,
+                    finalBmp,
+                    AiEdits(cleanDetail = CleanDetailState(enabled = true, strength = 0.6f)),
+                    forExport = true,
+                )
+                AiStore.saveEdits(
+                    context,
+                    name,
+                    AiEdits(cleanDetail = CleanDetailState(enabled = true, strength = 0.6f)),
+                )
             }
             resolver.openOutputStream(uri)?.use {
                 finalBmp.compress(Bitmap.CompressFormat.JPEG, 98, it)

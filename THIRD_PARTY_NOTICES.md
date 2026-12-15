@@ -49,6 +49,48 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 - ONNX export: https://huggingface.co/othytenk/lama-int4-int8
 - License: Apache-2.0
 
+## MODNet
+
+- Model: MODNet portrait matting, ZHKKKe.
+- Source: https://github.com/ZHKKKe/MODNet
+- ONNX export: https://huggingface.co/Xenova/modnet
+- License: Apache-2.0
+
+## Depth Anything V2 Small
+
+- Model: Depth Anything V2 Small, relative depth estimation.
+- Source: https://github.com/DepthAnything/Depth-Anything-V2
+- ONNX export: https://huggingface.co/onnx-community/depth-anything-v2-small
+- License: Apache-2.0 (Small model; Base and larger models are non-commercial).
+
+## U2Netp
+
+- Model: U-2-Netp lightweight salient-object segmentation.
+- Source: https://github.com/xuebinqin/U-2-Net
+- ONNX export: https://huggingface.co/BritishWerewolf/U-2-Netp
+- License: Apache-2.0
+
+## Real-ESRGAN General x4v3
+
+- Model: Real-ESRGAN General x4v3 super-resolution variants.
+- Source: https://github.com/xinntao/Real-ESRGAN
+- ONNX export: https://huggingface.co/openpixels-app/browser-models
+- License: BSD-3-Clause
+
+## Retinexformer (ONNX sample)
+
+- Model: Retinexformer low-light enhancement.
+- Source: https://github.com/caiyuanhao1998/Retinexformer
+- ONNX sample: https://github.com/Kazuhito00/Retinexformer-ONNX-Sample
+- License: MIT (code); review upstream checkpoint and dataset notices.
+
+## SkyWater SegFormer B2
+
+- Model: SkyWater sky segmentation, MiT-B2.
+- Source: https://github.com/Vincentqyw/skywater_seg
+- ONNX export: https://huggingface.co/Realcat/skywater_seg
+- License: MIT; confirm the upstream license notice before redistribution.
+
 ## Models not offered
 
 ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not downloaded or bundled. Their

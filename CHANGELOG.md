@@ -1,6 +1,6 @@
 # Changelog
 
-Every signed build from **0.1.0** through **0.9.2**, newest first. The table is the short version:
+Every signed build from **0.1.0** through **0.9.3**, newest first. The table is the short version:
 what changed, when it was built, and the one measurable effect. Detailed write-ups live in
 [docs/BENCHMARK.md](docs/BENCHMARK.md) for the colour iterations.
 
@@ -9,6 +9,7 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 | Version | Built | What changed |
 |---|---|---|
+| 0.9.3 | 2026-12-15 20:35 | On-device AI studio. AI hub adds Depth Studio (Drift focus blur, Atelier/Rim/Beam/Daybreak/Torch lighting, Graphite monochrome, focus pin, depth and matte views, refine brush), Regions (MODNet portrait and U2Netp object masks, cutout PNG), Detail Boost and Detail 2x with Real-ESRGAN x4v3, Clean Detail low-light with exposure gate and camera capture step, Grade Assist with explainable suggestions and amount, and Sky Grade plus procedural Sky Swap. Four feature packs download on demand with SHA-256 checks; AI state persists in sidecars, works with undo/redo, save thumbnails, share, single and batch export. |
 | 0.9.2 | 2026-12-15 18:42 | Object removal reads ONNX output as NCHW planes instead of RGB interleaved, fixing the black-and-white tiled grid fill. Undo cancels an object-removal candidate, reverts accepted removals, and also reverts persisted removals after reopening a photo in the session. Camera captures keep the untouched full frame in Merona Home with filter and crop sidecar data; the viewfinder stays filtered and the device gallery gets the filtered JPEG. Model catalogue now lists MI-GAN (28 MB), LaMa (103 MB, dynamic, fp16-stored weights), and LaMa Compact (37 MB, quantized); the older 208 MB LaMa export is replaced and stale model files are removed. |
 | 0.9.1 | 2026-12-14 22:30 | Object removal fixes. A live ring on the photo and a source-pixel diameter show the brush size while the slider moves. During masking, one finger paints, two fingers pinch to zoom up to 6x and drag the photo. AOT-GAN is removed because its face-only checkpoint filled general photos with black-and-white artifacts; leftover AOT-GAN files are deleted and the default clears. |
 | 0.9.0 | 2026-12-06 21:30 | Object removal. Brush a mask on the full frame, run a downloaded ONNX model on the phone, then keep the fill or run it again. Model manager in Settings lists MI-GAN (28 MB), LaMa (208 MB), and AOT-GAN (61 MB) with RAM, speed, source, and licence; weights download on demand and are checked against SHA-256. Accepted removals persist in a sidecar, participate in undo/redo, and are composited into full-resolution exports. ONNX Runtime 1.32 runs inference; patch blending stays in `merona-core`. 57 Rust tests. |
@@ -73,6 +74,8 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 ## Notable releases
 
+- **0.9.3**: on-device AI studio with depth focus and portrait lighting, regions and cutout,
+  Detail 2x, Clean Detail, Grade Assist, and Sky Grade with sky swap.
 - **0.9.2**: fixed inpainting output decode, undo coverage for object removal, non-destructive
   camera filters with the original frame preserved in Merona Home, and a refreshed model list
   with a dynamic LaMa export and a 37 MB quantized LaMa Compact.

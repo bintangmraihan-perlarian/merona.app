@@ -66,6 +66,8 @@ import app.merona.photo.ui.EditorScreen
 import app.merona.photo.ui.FiltersScreen
 import app.merona.photo.ui.GalleryPhoto
 import app.merona.photo.ui.GlassToast
+import app.merona.photo.ai.AiStore
+import app.merona.photo.ai.AiPackRepository
 import app.merona.photo.ai.RemovalStore
 import app.merona.photo.ui.HomeScreen
 import app.merona.photo.ui.LiquidGlass
@@ -125,6 +127,7 @@ fun MeronaApp() {
     var pendingImport by remember { mutableStateOf<PendingPresetImport?>(null) }
 
     LaunchedEffect(Unit) {
+        AiPackRepository.init(context)
         presets = withContext(Dispatchers.IO) { loadAllPresets(context) }
         edited = withContext(Dispatchers.IO) { readEdited(context) }
         editedLoaded = true
@@ -253,6 +256,7 @@ fun MeronaApp() {
                                         File(File(context.filesDir, "edits"), "$n.json").delete()
                                         File(File(context.filesDir, "thumbs"), "$n.jpg").delete()
                                         RemovalStore.deletePhoto(context, n)
+                                        AiStore.deletePhoto(context, n)
                                     }
                                 }
                             }

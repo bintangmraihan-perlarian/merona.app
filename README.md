@@ -8,7 +8,7 @@ import.
   <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust%20%2B%20wgpu-000000?logo=rust&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.2-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.3-blue">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -46,6 +46,10 @@ import.
   size on the image and in source pixels. Accepted removals survive a restart and stay undoable
   in the editing session, including after reopening the photo. They are blended into
   full-resolution exports. The model weights are downloaded on demand, not bundled.
+- AI studio: Depth Studio with depth blur, bokeh, focus pin, and lighting cards; Regions masks
+  with brush refinement and cutout export; Detail Boost and Detail 2x; Clean Detail low-light
+  recovery; Grade Assist suggestions; Sky Grade with sky swap. All steps are non-destructive in
+  the AI sidecar, use separate downloadable feature packs, and apply on export.
 
 ## Object removal models
 
@@ -61,9 +65,19 @@ pick it as the default. The editor lists the installed models and asks before th
 The first run loads the weights and takes longer. The source and licence for each model are shown
 in Settings. MI-GAN is MIT. The LaMa exports are Apache-2.0.
 
+AI feature packs add the rest of the AI studio:
+
+| pack | contents | download | RAM | license |
+|---|---|---:|---:|---|
+| Portrait & Depth | MODNet, Depth Anything V2 Small, U2Netp | 130 MB | 4 GB+ | Apache-2.0 |
+| Detail 2x | Real-ESRGAN General x4v3, three texture variants | 14.6 MB | 4 GB+ | BSD-3-Clause |
+| Clean Detail | Retinexformer low-light ONNX | 6.8 MB | 4 GB+ | MIT |
+| Sky Grade | SkyWater SegFormer B2 | 99 MB | 4 GB+ | MIT |
+
 ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not offered. They need desktop-class
 GPUs and multi-gigabyte weights, so they cannot run on a phone in a reasonable time or memory
-budget. Listing them as downloads would be misleading.
+budget. Listing them as downloads would be misleading. More detail is in
+[docs/AI_FEATURES.md](docs/AI_FEATURES.md).
 
 ## Preset compatibility
 
@@ -144,21 +158,27 @@ docs/   Benchmark, architecture, preset formats, design language.
 tools/  Host benchmark harness. The image corpus is not included.
 ```
 
-The boundary is UniFFI. Colour and pixel compositing live in `core/`, even when it would be
-shorter in Kotlin. Model download, mask rasterising, and ONNX Runtime calls live in `app/`. The
-working space is linear-light f32 with wide-gamut ProPhoto-style primaries. Output is converted to
-sRGB at the end. The renderer is a single fragment pass.
+The boundary is UniFFI. Colour rendering and removal patch blending live in `core/`. The working
+space is linear-light f32 with wide-gamut ProPhoto-style primaries. Output is converted to sRGB at
+the end. The renderer is a single fragment pass. Model download, SHA verification, ONNX Runtime
+inference, and the 0.9.3 AI studio compositor (`app/ai/AiEffects.kt`) live in `app/`. AI settings
+are stored in `ai-edits` sidecars and cached maps in `ai-cache`.
 
-More detail: [architecture](docs/ARCHITECTURE.md), [object removal](docs/OBJECT_REMOVAL.md),
-[preset formats](docs/PRESETS.md), [design language](docs/DESIGN.md),
-[benchmark](docs/BENCHMARK.md), and [releasing](docs/RELEASING.md).
+More detail: [architecture](docs/ARCHITECTURE.md), [AI features](docs/AI_FEATURES.md),
+[object removal](docs/OBJECT_REMOVAL.md), [preset formats](docs/PRESETS.md),
+[design language](docs/DESIGN.md), [benchmark](docs/BENCHMARK.md), and
+[releasing](docs/RELEASING.md).
 
 ## Status
 
-Current release: 0.9.2 (versionCode 61). The app is not on a store yet. Signed APKs are built
+Current release: 0.9.3 (versionCode 62). The app is not on a store yet. Signed APKs are built
 locally. Known gaps:
 
-- object removal is the only AI tool; masking layers and healing are not implemented;
+- AI masks cover people-first portraits, a light single-object fallback, and sky; arbitrary
+  multi-object segmentation, face restoration, generative expand, and healing layers are not
+  implemented;
+- Detail 2x export is capped at 1 MP on phone CPU and larger photos must be cropped first;
+- Clean Detail uses the Retinexformer ONNX fallback and is intentionally exposure-gated;
 - local adjustments in imported presets are applied globally;
 - three looks remain above 3 ΔE2000;
 - iOS and desktop shells are future ports of the same core.

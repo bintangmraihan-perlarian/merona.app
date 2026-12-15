@@ -14,9 +14,10 @@ Merona has two layers and one boundary.
 
 ## Principles
 
-1. **Pixel maths lives in the core.** Anything that touches pixels belongs in `core/`, even when it
-   would be shorter in Kotlin. The app decodes containers and draws UI; it does not implement
-   colour.
+1. **Colour maths lives in the core.** The colour render pipeline and removal patch blending live
+   in `core/`, even when they would be shorter in Kotlin. The app decodes containers, draws UI,
+   downloads and verifies models, runs ONNX Runtime inference, and hosts the AI studio compositor
+   and sidecars. Moving the AI studio compositor into `core/` is a future cleanup.
 2. **One engine, several shells.** Android is the first shell. iOS and desktop are future shells
    over the same Rust core, not rewrites.
 3. **Presets are data, not code.** A preset is a partial set of parameter deltas. Absent means
@@ -92,6 +93,31 @@ Only models that run on a phone are offered. The model manager downloads from th
 checks SHA-256, and stores the weights under the app-specific external files directory. ZITS, MAT,
 Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered.
 
+## AI studio
+
+0.9.3 adds feature packs and a non-destructive AI stack on top of the colour pipeline:
+
+- **Model packs**: `AiPackCatalog` defines grouped packs and per-file pins;
+  `AiPackRepository` downloads through DownloadManager, checks each SHA-256, installs under
+  `models/<pack-id>/`, and cleans stale files. Packs are never bundled.
+- **Vision inference**: `VisionEngine` runs MODNet, Depth Anything V2 Small, U2Netp, SkyWater,
+  Real-ESRGAN x4v3, and Retinexformer through ONNX Runtime CPU. Calls are serialized and sessions
+  are switched one at a time so 4 GB phones only hold one model session in memory.
+- **Analysis cache**: matte, depth, and sky maps are cached as PNGs under
+  `filesDir/ai-cache/<photo>/` and can be regenerated. Changing geometry invalidates the maps.
+- **AI sidecars**: Depth Studio, Detail, Clean Detail, Sky, brush strokes, and matte model choice
+  are saved in `filesDir/ai-edits/<photo>.json`. Export re-renders from the original at full
+  resolution; no baked AI pixels are stored in the sidecar.
+- **Compositor**: `AiEffects` applies Clean Detail, Sky Grade or Sky Swap, Depth Studio focus and
+  lighting, then Detail Boost or Detail 2x. Preview and export share the path; export uses
+  background workers and maps. Map and blur work is done on reduced-resolution fields, while
+  focus pins and brush strokes remain in normalized coordinates.
+- **Undo and export**: AI state participates in history alongside colour params and removals.
+  Export, share, and batch export load the same sidecar. Camera captures can store a Clean Detail
+  step while keeping the full original.
+
+Details are in [AI_FEATURES.md](AI_FEATURES.md).
+
 ## Export
 
 - **JPEG** for photos: full-resolution or a chosen long edge, sRGB, optional film border.
@@ -105,7 +131,8 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 - The host renderer (`core/examples/bench.rs`) mirrors `Preset.toParams()` from Kotlin, so the
   benchmark and the app run the same parameter mapping.
 - Host-vs-device parity is measured explicitly; the current noise floor is ΔE 0.71 / MAE 0.86 / 255
-  on a real export.
+  on a real export. AI studio flows, pack installation, model inference, undo, sidecars, and export
+  were exercised on the Android emulator.
 
 ## Performance
 
@@ -127,7 +154,7 @@ core/
 
 app/
   src/main/java/app/merona/photo/          Compose screens
-  src/main/java/app/merona/photo/ai/       model catalogue, downloads, ONNX Runtime, removal store
-  src/main/java/app/merona/photo/camera/   Camera2 + GLES live filters
-  src/main/java/app/merona/photo/ui/       editor, presets, crop, design system
+  src/main/java/app/merona/photo/ai/       feature packs, downloads, ONNX vision engines, AI effects, removal store
+  src/main/java/app/merona/photo/camera/   Camera2 + GLES live filters and capture-time AI
+  src/main/java/app/merona/photo/ui/       editor, AI studio panels, presets, crop, design system
 ```

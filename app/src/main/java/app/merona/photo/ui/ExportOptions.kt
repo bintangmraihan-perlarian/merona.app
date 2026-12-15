@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.merona.photo.ai.AiEdits
+import app.merona.photo.ai.AiEffects
+import app.merona.photo.ai.AiStore
 import app.merona.photo.ai.RemovalOp
 import app.merona.photo.ai.RemovalStore
 import uniffi.merona_core.EditParams
@@ -217,6 +220,7 @@ fun exportPhotoWithConfig(
     flipH: Boolean = false,
     flipV: Boolean = false,
     removals: List<RemovalOp> = emptyList(),
+    aiEdits: AiEdits? = null,
     config: ExportConfig = ExportConfig(),
 ): Pair<String, String> {
     var img = BitmapLoader.openWorkingImage(
@@ -236,7 +240,13 @@ fun exportPhotoWithConfig(
         Bitmap.Config.ARGB_8888,
     )
     rendered.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
-    val finalBmp = applyFilmBorder(rendered, config.border)
+    val edits = aiEdits ?: photo?.name?.let { AiStore.loadEdits(context, it) } ?: AiEdits()
+    val withAi = if (edits.isActive) {
+        AiEffects.apply(context, photo?.name ?: "sample-photo.jpg", rendered, edits, forExport = true)
+    } else {
+        rendered
+    }
+    val finalBmp = applyFilmBorder(withAi, config.border)
 
     val name = "merona-${System.currentTimeMillis()}.${config.format.ext}"
     val values = ContentValues().apply {

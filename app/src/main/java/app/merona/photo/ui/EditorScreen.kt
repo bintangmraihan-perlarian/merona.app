@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -85,6 +86,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,11 +117,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.merona.photo.ai.AiEdits
+import app.merona.photo.ai.AiEffects
+import app.merona.photo.ai.AiPackCatalog
+import app.merona.photo.ai.AiPackRepository
+import app.merona.photo.ai.AiPackUiState
+import app.merona.photo.ai.AiStore
+import app.merona.photo.ai.CleanDetailState
+import app.merona.photo.ai.DepthStudioState
+import app.merona.photo.ai.DetailState
+import app.merona.photo.ai.GradeAssist
+import app.merona.photo.ai.GradeSuggestion
 import app.merona.photo.ai.InpaintModel
 import app.merona.photo.ai.InpaintingEngine
 import app.merona.photo.ai.ModelRepository
+import app.merona.photo.ai.RegionStroke
 import app.merona.photo.ai.RemovalOp
 import app.merona.photo.ai.RemovalStore
+import app.merona.photo.ai.SkyState
+import app.merona.photo.ai.VisionEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -154,9 +170,30 @@ private const val PREVIEW_MAX = 2560u
 private const val PROXY_MAX = 800u
 private const val EXPORT_MAX = 4096
 
-private enum class Tool { None, Presets, Crop, Edit, Ai, RemoveObject }
+private enum class Tool {
+    None, Presets, Crop, Edit, Ai, RemoveObject,
+    DepthStudio, Regions, Detail, CleanDetail, GradeAssist, Sky,
+}
 
-private data class HistoryEntry(val params: EditParams, val removals: List<RemovalOp>)
+private fun isAiTool(tool: Tool): Boolean = when (tool) {
+    Tool.Ai, Tool.RemoveObject, Tool.DepthStudio, Tool.Regions, Tool.Detail,
+    Tool.CleanDetail, Tool.GradeAssist, Tool.Sky -> true
+    else -> false
+}
+
+private data class HistoryEntry(
+    val params: EditParams,
+    val removals: List<RemovalOp>,
+    val ai: AiEdits = AiEdits(),
+)
+
+private data class MapsLoaded(
+    val depth: Bitmap?,
+    val matte: Bitmap?,
+    val depthPreview: Bitmap?,
+    val mattePreview: Bitmap?,
+    val skyFraction: Float?,
+)
 
 /** A brush stroke in normalised source coordinates (0..1). */
 private data class MaskStroke(val points: List<Offset>, val radius: Float)
@@ -271,12 +308,41 @@ private fun EditorScreenContent(
         if (photo == null) -1 else library.indexOfFirst { it.uri == photo.uri }
     }
 
-    LaunchedEffect(Unit) { ModelRepository.init(context) }
+    LaunchedEffect(Unit) {
+        ModelRepository.init(context)
+        AiPackRepository.init(context)
+    }
     val modelState by ModelRepository.state.collectAsStateWithLifecycle()
+    val packState by AiPackRepository.state.collectAsStateWithLifecycle()
+    val aiPhotoName = photo?.name ?: "sample-photo.jpg"
     var loaded by remember { mutableStateOf<Loaded?>(null) }
     var useUltraHdr by remember { mutableStateOf(false) }
     var sidecarLoaded by remember { mutableStateOf(false) }
     var removalOps by remember { mutableStateOf<List<RemovalOp>>(emptyList()) }
+    var aiEdits by remember { mutableStateOf(AiEdits()) }
+    var aiPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var aiMapsVersion by remember { mutableIntStateOf(0) }
+    var analyzingAi by remember { mutableStateOf(false) }
+    var aiDepthMapVisible by remember { mutableStateOf(false) }
+    var aiMatteVisible by remember { mutableStateOf(false) }
+    var aiBrushMode by remember { mutableStateOf("off") }
+    var aiBrushSize by remember { mutableFloatStateOf(0.05f) }
+    var aiActiveStroke by remember { mutableStateOf<RegionStroke?>(null) }
+    var aiDepthRaw by remember { mutableStateOf<Bitmap?>(null) }
+    var aiMatteRaw by remember { mutableStateOf<Bitmap?>(null) }
+    var aiDepthPreviewBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var aiMattePreviewBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var aiSkyFound by remember { mutableStateOf(true) }
+    var aiMapsReady by remember { mutableStateOf(false) }
+    var aiLastChange by remember { mutableLongStateOf(0L) }
+    var gradeSuggestions by remember { mutableStateOf<List<GradeSuggestion>>(emptyList()) }
+    var gradeThumbs by remember { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
+    var gradeSelected by remember { mutableIntStateOf(0) }
+    var gradeAmount by remember { mutableFloatStateOf(1f) }
+    var gradePreviewParams by remember { mutableStateOf<EditParams?>(null) }
+    var cleanDetailAnalysis by remember { mutableStateOf("") }
+    var cleanDetailDarkEnough by remember { mutableStateOf(false) }
+    var aiGeometryKey by remember { mutableStateOf<String?>(null) }
     val maskStrokes = remember { mutableStateListOf<MaskStroke>() }
     var activeStroke by remember { mutableStateOf<MaskStroke?>(null) }
     var brushSize by remember { mutableFloatStateOf(0.07f) }
@@ -373,6 +439,11 @@ private fun EditorScreenContent(
                 } else {
                     removalOps
                 }
+                val aiLoaded = if (!sidecarLoaded) {
+                    photo?.name?.let { AiStore.loadEdits(context, it) } ?: AiEdits()
+                } else {
+                    aiEdits
+                }
                 val working = RemovalStore.applyTo(opened.image, ops)
                 Loaded(
                     base = opened.image,
@@ -382,19 +453,20 @@ private fun EditorScreenContent(
                     origWidth = opened.origWidth,
                     origHeight = opened.origHeight,
                     isUltraHdr = opened.isUltraHdr,
-                ) to (sidecar to ops)
+                ) to Triple(sidecar, ops, aiLoaded)
             }
         }
         result.onSuccess { loadedPair ->
-            val (l, sidecarAndOps) = loadedPair
-            val (sidecar, ops) = sidecarAndOps
+            val (l, rest) = loadedPair
+            val (sidecar, ops, aiLoaded) = rest
             removalOps = ops
             loaded = l
             if (!sidecarLoaded) {
+                aiEdits = aiLoaded
                 val loadedParams = sidecar?.params ?: params
                 if (ops.isNotEmpty()) {
                     history = ops.indices
-                        .map { index -> HistoryEntry(loadedParams, ops.take(index)) }
+                        .map { index -> HistoryEntry(loadedParams, ops.take(index), aiLoaded) }
                         .takeLast(40)
                     redoStack = emptyList()
                 }
@@ -456,9 +528,54 @@ private fun EditorScreenContent(
         if (orig != null) originalPreview = orig
     }
 
+    // Persist the AI sidecar.
+    LaunchedEffect(loaded, sidecarLoaded, aiEdits) {
+        if (loaded == null || !sidecarLoaded) return@LaunchedEffect
+        val name = photo?.name ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) { AiStore.saveEdits(context, name, aiEdits) }
+    }
+
+    // Invalidate analysis maps when geometry changes after load.
+    LaunchedEffect(sidecarLoaded, cropX, cropY, cropW, cropH, angle, quarterTurns, flipH, flipV) {
+        if (!sidecarLoaded) return@LaunchedEffect
+        val key = "$cropX,$cropY,$cropW,$cropH,$angle,$quarterTurns,$flipH,$flipV"
+        val prev = aiGeometryKey
+        if (prev != null && prev != key) {
+            withContext(Dispatchers.IO) {
+                AiStore.cacheFile(context, aiPhotoName, AiStore.MATTE_AUTO).delete()
+                AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP).delete()
+                AiStore.cacheFile(context, aiPhotoName, AiStore.SKY_MAP).delete()
+            }
+            aiMapsVersion++
+            aiMapsReady = false
+        }
+        aiGeometryKey = key
+    }
+
+    // Load cached AI maps and preview images.
+    LaunchedEffect(loaded, sidecarLoaded, aiMapsVersion, aiEdits.matteStrokes, aiPhotoName) {
+        if (loaded == null || !sidecarLoaded) return@LaunchedEffect
+        val loadedMaps = withContext(Dispatchers.Default) {
+            val depth = AiStore.loadBitmap(AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP))
+            val matte = AiStore.loadMatteRefined(context, aiPhotoName, aiEdits)
+            val depthPreview = depth?.let { AiEffects.depthPreview(it) }
+            val mattePreview = matte?.let { AiEffects.mattePreview(it) }
+            val sky = AiStore.loadBitmap(AiStore.cacheFile(context, aiPhotoName, AiStore.SKY_MAP))
+            val skyFrac = sky?.let { skyFraction(it) }
+            sky?.recycle()
+            MapsLoaded(depth, matte, depthPreview, mattePreview, skyFrac)
+        }
+        aiDepthRaw = loadedMaps.depth
+        aiMatteRaw = loadedMaps.matte
+        aiDepthPreviewBmp = loadedMaps.depthPreview
+        aiMattePreviewBmp = loadedMaps.mattePreview
+        aiMapsReady = loadedMaps.depth != null && loadedMaps.matte != null
+        loadedMaps.skyFraction?.let { aiSkyFound = it > 0.008f }
+    }
+
     // Render main preview. Object removal works on the full source frame, with no crop.
     LaunchedEffect(
-        loaded, params, dragging, tool, candidate, cropX, cropY, cropW, cropH,
+        loaded, params, gradePreviewParams, dragging, tool, candidate, cropX, cropY, cropW, cropH,
         angle, quarterTurns, flipH, flipV,
     ) {
         val l = loaded ?: return@LaunchedEffect
@@ -466,6 +583,7 @@ private fun EditorScreenContent(
         val source = if (dragging) l.proxy else l.working
         val inCrop = tool == Tool.Crop
         val inRemoval = tool == Tool.RemoveObject
+        val activeParams = gradePreviewParams ?: params
         val rendered = withContext(Dispatchers.Default) {
             runCatching {
                 var img = source
@@ -474,18 +592,31 @@ private fun EditorScreenContent(
                     if (flipH || flipV) img = imageFlip(img, flipH, flipV)
                 }
                 val geom = if (inCrop || inRemoval) img else imageCrop(img, cropX, cropY, cropW, cropH, angle)
-                renderBitmap(geom, params)
+                renderBitmap(geom, activeParams)
             }
         }
         rendered.onSuccess { preview = it }
             .onFailure { notify("Render failed: ${it.message}", error = true) }
     }
 
+    // Apply the non-destructive AI stack to the preview.
+    LaunchedEffect(preview, aiEdits, aiMapsVersion, aiPhotoName) {
+        val base = preview ?: return@LaunchedEffect
+        if (!aiEdits.isActive) {
+            aiPreview = null
+            return@LaunchedEffect
+        }
+        val result = withContext(Dispatchers.Default) {
+            runCatching { AiEffects.apply(context, aiPhotoName, base, aiEdits, forExport = false) }.getOrNull()
+        }
+        aiPreview = result
+    }
+
     // Save edited preview thumbnail to disk (debounced) so Home shows the latest edited look.
-    LaunchedEffect(preview, dragging, tool) {
-        val bmp = preview ?: return@LaunchedEffect
+    LaunchedEffect(preview, aiPreview, dragging, tool, analyzingAi) {
+        val bmp = aiPreview ?: preview ?: return@LaunchedEffect
         val name = photo?.name ?: return@LaunchedEffect
-        if (dragging || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
+        if (dragging || analyzingAi || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
         delay(350)
         withContext(Dispatchers.IO) {
             runCatching {
@@ -524,7 +655,7 @@ private fun EditorScreenContent(
             return
         }
         if (p != params) {
-            history = (history + HistoryEntry(params, removalOps)).takeLast(40)
+            history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
             redoStack = emptyList()
             params = p
         }
@@ -536,12 +667,219 @@ private fun EditorScreenContent(
         } else if (!isDragging && dragging) {
             val start = dragStartParams
             if (start != null && start != params) {
-                history = (history + HistoryEntry(start, removalOps)).takeLast(40)
+                history = (history + HistoryEntry(start, removalOps, aiEdits)).takeLast(40)
                 redoStack = emptyList()
             }
             dragStartParams = null
         }
         dragging = isDragging
+    }
+
+    fun resetAiView() {
+        aiDepthMapVisible = false
+        aiMatteVisible = false
+        aiBrushMode = "off"
+        aiActiveStroke = null
+        gradePreviewParams = null
+    }
+
+    fun pushAi(next: AiEdits) {
+        if (next == aiEdits) return
+        val now = SystemClock.uptimeMillis()
+        if (now - aiLastChange > 600L) {
+            history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
+            redoStack = emptyList()
+        }
+        aiLastChange = now
+        aiEdits = next
+    }
+
+    fun analyzeMaps(
+        needMatte: Boolean,
+        needDepth: Boolean,
+        needSky: Boolean,
+        objectMask: Boolean = false,
+        force: Boolean = false,
+    ) {
+        if (analyzingAi) return
+        val base = preview ?: loaded?.let { renderBitmap(it.proxy, params) }
+        if (base == null) {
+            notify("Photo is not ready yet")
+            return
+        }
+        if ((needMatte || needDepth) && !AiEffects.portraitPackReady()) {
+            notify("Download the Portrait & Depth pack in Manage models", error = true)
+            return
+        }
+        if (needMatte && objectMask && !AiEffects.objectPackReady()) {
+            notify("Object mask file is missing from the pack", error = true)
+            return
+        }
+        if (needSky && !AiEffects.skyPackReady()) {
+            notify("Download the Sky Grade pack in Manage models", error = true)
+            return
+        }
+        analyzingAi = true
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.Default) {
+                    val maxSide = 1024
+                    val long = maxOf(base.width, base.height)
+                    val small = if (long > maxSide) {
+                        Bitmap.createScaledBitmap(
+                            base,
+                            (base.width * maxSide / long).coerceAtLeast(1),
+                            (base.height * maxSide / long).coerceAtLeast(1),
+                            true,
+                        )
+                    } else base
+                    val cache = AiStore.cacheDir(context, aiPhotoName)
+                    if (needMatte) {
+                        val file = if (objectMask) {
+                            AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.U2NETP_FILE)
+                        } else {
+                            AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.MODNET_FILE)
+                        } ?: error("Mask model is missing")
+                        val matte = VisionEngine.generateMatte(small, file, !objectMask)
+                        AiStore.saveBitmap(java.io.File(cache, AiStore.MATTE_AUTO), matte)
+                        matte.recycle()
+                    }
+                    if (needDepth) {
+                        val file = AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.DEPTH_FILE)
+                            ?: error("Depth model is missing")
+                        val depth = VisionEngine.generateDepth(small, file)
+                        AiStore.saveBitmap(java.io.File(cache, AiStore.DEPTH_MAP), depth)
+                        depth.recycle()
+                    }
+                    if (needSky) {
+                        val file = AiEffects.modelFile(AiPackCatalog.SKY_ID, AiPackCatalog.SKY_FILE)
+                            ?: error("Sky model is missing")
+                        val sky = VisionEngine.generateSky(small, file)
+                        AiStore.saveBitmap(java.io.File(cache, AiStore.SKY_MAP), sky)
+                        sky.recycle()
+                    }
+                    if (small !== base) small.recycle()
+                    VisionEngine.close()
+                }
+            }
+            result.onFailure { notify(it.message ?: "Analysis failed", error = true) }
+            if (result.isSuccess) {
+                if (needDepth) {
+                    val matte = AiStore.loadMatteRefined(context, aiPhotoName, aiEdits)
+                    val depth = AiStore.loadBitmap(AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP))
+                    if (matte != null && depth != null) {
+                        val info = subjectDepthInfo(matte, depth)
+                        if (info != null) {
+                            pushAi(
+                                aiEdits.copy(
+                                    depth = aiEdits.depth.copy(
+                                        focusX = info.first,
+                                        focusY = info.second,
+                                        focusDepth = info.third,
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                    matte?.recycle()
+                    depth?.recycle()
+                }
+                if (needSky) {
+                    val sky = AiStore.loadBitmap(AiStore.cacheFile(context, aiPhotoName, AiStore.SKY_MAP))
+                    if (sky != null) {
+                        val fraction = skyFraction(sky)
+                        aiSkyFound = fraction > 0.008f
+                        sky.recycle()
+                        if (!aiSkyFound) notify("No clear sky found")
+                    }
+                }
+                aiMapsVersion++
+                aiMapsReady = AiStore.cacheFile(context, aiPhotoName, AiStore.MATTE_AUTO).isFile &&
+                    AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP).isFile
+                if (needMatte || needDepth) notify("Subject and depth maps ready")
+            }
+            analyzingAi = false
+        }
+    }
+
+    fun enterDepthStudio() {
+        resetAiView()
+        tool = Tool.DepthStudio
+        val ready = AiStore.cacheFile(context, aiPhotoName, AiStore.MATTE_AUTO).isFile &&
+            AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP).isFile
+        aiMapsReady = ready
+        if (!aiEdits.depth.focusEnabled) {
+            pushAi(aiEdits.copy(depth = aiEdits.depth.copy(enabled = true, focusEnabled = true)))
+        }
+        if (!ready) analyzeMaps(true, true, false) else aiMapsVersion++
+    }
+
+    fun enterRegions() {
+        resetAiView()
+        tool = Tool.Regions
+        val ready = AiStore.cacheFile(context, aiPhotoName, AiStore.MATTE_AUTO).isFile
+        if (!ready) analyzeMaps(true, false, false, objectMask = aiEdits.matteModel == "object")
+    }
+
+    fun enterSky() {
+        resetAiView()
+        tool = Tool.Sky
+        val ready = AiStore.cacheFile(context, aiPhotoName, AiStore.SKY_MAP).isFile
+        if (!ready) analyzeMaps(false, false, true) else aiMapsVersion++
+    }
+
+    fun enterDetail() {
+        resetAiView()
+        tool = Tool.Detail
+    }
+
+    fun enterCleanDetail() {
+        resetAiView()
+        tool = Tool.CleanDetail
+        val base = preview ?: loaded?.let { renderBitmap(it.proxy, params) }
+        if (base != null) {
+            val stats = gradeStats(base)
+            val dark = stats != null && stats.first < 0.40f && stats.second < 0.08f
+            cleanDetailDarkEnough = dark
+            cleanDetailAnalysis = when {
+                stats == null -> "Analyze after the photo finishes loading."
+                dark -> "Median brightness is ${"%.0f".format(stats.first * 100)}%. Low-light " +
+                    "recovery should help, with ${"%.1f".format(stats.second * 100)}% clipped highlights."
+                else -> "Median brightness is ${"%.0f".format(stats.first * 100)}%. This photo " +
+                    "is already reasonably bright."
+            }
+        }
+    }
+
+    fun enterGradeAssist() {
+        resetAiView()
+        tool = Tool.GradeAssist
+        val base = preview ?: loaded?.let { renderBitmap(it.proxy, params) }
+        if (base == null) {
+            notify("Photo is not ready yet")
+            return
+        }
+        gradeSuggestions = emptyList()
+        gradeThumbs = emptyList()
+        scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val sugg = GradeAssist.analyze(base)
+                    val thumbSource = loaded?.thumbSrc
+                    val thumbs = if (thumbSource != null) {
+                        sugg.map { s -> renderBitmap(thumbSource, s.params).asImageBitmap() }
+                    } else emptyList()
+                    sugg to thumbs
+                }.getOrNull()
+            }
+            if (result != null) {
+                gradeSuggestions = result.first
+                gradeThumbs = result.second
+                gradeSelected = 0
+                gradeAmount = 1f
+                gradePreviewParams = GradeAssist.scale(result.first[0].params, 1f)
+            }
+        }
     }
 
     fun enterObjectRemover() {
@@ -651,7 +989,7 @@ private fun EditorScreenContent(
                     patchFile = file,
                 )
                 val nextOps = removalOps + op
-                history = (history + HistoryEntry(params, removalOps)).takeLast(40)
+                history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
                 redoStack = emptyList()
                 loaded = l.copy(
                     working = c.base,
@@ -694,6 +1032,7 @@ private fun EditorScreenContent(
                         flipH = flipH,
                         flipV = flipV,
                         removals = removalOps,
+                        aiEdits = aiEdits,
                         config = config,
                     )
                 }
@@ -706,10 +1045,15 @@ private fun EditorScreenContent(
     GlassBackdropHost(
         modifier = Modifier.fillMaxSize().background(palette.canvas),
         background = {
-            val shown = if (tool == Tool.RemoveObject && candidate != null) {
-                candidate!!.preview
-            } else {
-                preview
+            val mapPreview = when {
+                tool == Tool.DepthStudio && aiDepthMapVisible -> aiDepthPreviewBmp
+                (tool == Tool.DepthStudio || tool == Tool.Regions) && aiMatteVisible -> aiMattePreviewBmp
+                else -> null
+            }
+            val shown = when {
+                tool == Tool.RemoveObject && candidate != null -> candidate!!.preview
+                mapPreview != null -> mapPreview
+                else -> aiPreview ?: preview
             }
             if (shown != null) {
                 val topPad = if (tool == Tool.Crop) 68.dp else 0.dp
@@ -717,8 +1061,14 @@ private fun EditorScreenContent(
                     Tool.Crop -> 208.dp
                     Tool.Edit -> 286.dp
                     Tool.Presets -> 200.dp
-                    Tool.Ai -> 178.dp
+                    Tool.Ai -> 276.dp
                     Tool.RemoveObject -> 292.dp
+                    Tool.DepthStudio -> 396.dp
+                    Tool.Regions -> 378.dp
+                    Tool.Detail -> 300.dp
+                    Tool.CleanDetail -> 292.dp
+                    Tool.GradeAssist -> 396.dp
+                    Tool.Sky -> 396.dp
                     Tool.None -> 0.dp
                 }
                 BoxWithConstraints(
@@ -840,121 +1190,187 @@ private fun EditorScreenContent(
                         }
                     } else {
                         val displayBmp = if (comparingOriginal && originalPreview != null) originalPreview!! else shown
-                        Image(
-                            bitmap = displayBmp.asImageBitmap(),
-                            contentDescription = "Photo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = zoom
-                                    scaleY = zoom
-                                    translationX = if (zoom > 1.02f) panX else swipeOffsetX.value
-                                    translationY = if (zoom > 1.02f) panY else 0f
-                                }
-                                .pointerInput(tool, library, currentLibraryIndex) {
-                                    val swipeThresholdPx = 88.dp.toPx()
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        var swiping = false
-                                        var totalDx = 0f
-                                        var totalDy = 0f
-                                        var multiTouch = false
-                                        do {
-                                            val event = awaitPointerEvent()
-                                            val pressedCount = event.changes.count { it.pressed }
-                                            if (pressedCount >= 2) {
-                                                multiTouch = true
-                                                if (swiping) {
-                                                    swiping = false
-                                                    scope.launch { swipeOffsetX.snapTo(0f) }
-                                                }
-                                                val gestureZoom = event.calculateZoom()
-                                                val pan = event.calculatePan()
-                                                if (gestureZoom != 1f || zoom > 1f) {
-                                                    comparingOriginal = false
-                                                }
-                                                zoom = (zoom * gestureZoom).coerceIn(1f, 6f)
-                                                if (zoom > 1f) {
-                                                    panX += pan.x
-                                                    panY += pan.y
-                                                } else {
-                                                    panX = 0f; panY = 0f
-                                                }
-                                                event.changes.forEach { if (it.pressed) it.consume() }
-                                            } else if (pressedCount == 1 && !multiTouch) {
-                                                val pan = event.calculatePan()
-                                                if (zoom > 1.02f) {
-                                                    comparingOriginal = false
-                                                    panX += pan.x
-                                                    panY += pan.y
-                                                    event.changes.forEach { if (it.pressed) it.consume() }
-                                                } else if (tool == Tool.None && library.size > 1 && currentLibraryIndex >= 0) {
-                                                    totalDx += pan.x
-                                                    totalDy += pan.y
-                                                    if (!swiping && abs(totalDx) > 18f && abs(totalDx) > abs(totalDy) * 1.25f) {
-                                                        swiping = true
+                        Box(Modifier.fillMaxSize()) {
+                            Image(
+                                bitmap = displayBmp.asImageBitmap(),
+                                contentDescription = "Photo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoom
+                                        scaleY = zoom
+                                        translationX = if (zoom > 1.02f) panX else swipeOffsetX.value
+                                        translationY = if (zoom > 1.02f) panY else 0f
+                                    }
+                                    .pointerInput(tool, library, currentLibraryIndex) {
+                                        val swipeThresholdPx = 88.dp.toPx()
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                            var swiping = false
+                                            var totalDx = 0f
+                                            var totalDy = 0f
+                                            var multiTouch = false
+                                            do {
+                                                val event = awaitPointerEvent()
+                                                val pressedCount = event.changes.count { it.pressed }
+                                                if (pressedCount >= 2) {
+                                                    multiTouch = true
+                                                    if (swiping) {
+                                                        swiping = false
+                                                        scope.launch { swipeOffsetX.snapTo(0f) }
+                                                    }
+                                                    val gestureZoom = event.calculateZoom()
+                                                    val pan = event.calculatePan()
+                                                    if (gestureZoom != 1f || zoom > 1f) {
                                                         comparingOriginal = false
                                                     }
-                                                    if (swiping) {
-                                                        val hasPrev = currentLibraryIndex > 0
-                                                        val hasNext = currentLibraryIndex < library.lastIndex
-                                                        val resistance = when {
-                                                            totalDx > 0f && !hasPrev -> 0.22f
-                                                            totalDx < 0f && !hasNext -> 0.22f
-                                                            else -> 1f
-                                                        }
-                                                        scope.launch { swipeOffsetX.snapTo(totalDx * resistance) }
+                                                    zoom = (zoom * gestureZoom).coerceIn(1f, 6f)
+                                                    if (zoom > 1f) {
+                                                        panX += pan.x
+                                                        panY += pan.y
+                                                    } else {
+                                                        panX = 0f; panY = 0f
+                                                    }
+                                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                                } else if (pressedCount == 1 && !multiTouch) {
+                                                    val pan = event.calculatePan()
+                                                    if (zoom > 1.02f) {
+                                                        comparingOriginal = false
+                                                        panX += pan.x
+                                                        panY += pan.y
                                                         event.changes.forEach { if (it.pressed) it.consume() }
+                                                    } else if (tool == Tool.None && library.size > 1 && currentLibraryIndex >= 0) {
+                                                        totalDx += pan.x
+                                                        totalDy += pan.y
+                                                        if (!swiping && abs(totalDx) > 18f && abs(totalDx) > abs(totalDy) * 1.25f) {
+                                                            swiping = true
+                                                            comparingOriginal = false
+                                                        }
+                                                        if (swiping) {
+                                                            val hasPrev = currentLibraryIndex > 0
+                                                            val hasNext = currentLibraryIndex < library.lastIndex
+                                                            val resistance = when {
+                                                                totalDx > 0f && !hasPrev -> 0.22f
+                                                                totalDx < 0f && !hasNext -> 0.22f
+                                                                else -> 1f
+                                                            }
+                                                            scope.launch { swipeOffsetX.snapTo(totalDx * resistance) }
+                                                            event.changes.forEach { if (it.pressed) it.consume() }
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        } while (event.changes.any { it.pressed })
+                                            } while (event.changes.any { it.pressed })
 
-                                        if (swiping) {
-                                            val target = when {
-                                                totalDx < -swipeThresholdPx && currentLibraryIndex < library.lastIndex ->
-                                                    library[currentLibraryIndex + 1]
-                                                totalDx > swipeThresholdPx && currentLibraryIndex > 0 ->
-                                                    library[currentLibraryIndex - 1]
-                                                else -> null
-                                            }
-                                            if (target != null) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSwitchPhoto(target)
-                                            } else {
-                                                scope.launch {
-                                                    swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 500f))
+                                            if (swiping) {
+                                                val target = when {
+                                                    totalDx < -swipeThresholdPx && currentLibraryIndex < library.lastIndex ->
+                                                        library[currentLibraryIndex + 1]
+                                                    totalDx > swipeThresholdPx && currentLibraryIndex > 0 ->
+                                                        library[currentLibraryIndex - 1]
+                                                    else -> null
+                                                }
+                                                if (target != null) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onSwitchPhoto(target)
+                                                } else {
+                                                    scope.launch {
+                                                        swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 500f))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onDoubleTap = {
-                                            comparingOriginal = false
-                                            if (zoom > 1.15f) {
-                                                zoom = 1f; panX = 0f; panY = 0f
-                                            } else {
-                                                zoom = 2.5f; panX = 0f; panY = 0f
-                                            }
-                                        },
-                                        onPress = {
-                                            val job = scope.launch {
-                                                delay(180)
-                                                comparingOriginal = true
-                                            }
-                                            try {
-                                                tryAwaitRelease()
-                                            } finally {
-                                                job.cancel()
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onDoubleTap = {
                                                 comparingOriginal = false
-                                            }
+                                                if (zoom > 1.15f) {
+                                                    zoom = 1f; panX = 0f; panY = 0f
+                                                } else {
+                                                    zoom = 2.5f; panX = 0f; panY = 0f
+                                                }
+                                            },
+                                            onPress = {
+                                                val job = scope.launch {
+                                                    delay(180)
+                                                    comparingOriginal = true
+                                                }
+                                                try {
+                                                    tryAwaitRelease()
+                                                } finally {
+                                                    job.cancel()
+                                                    comparingOriginal = false
+                                                }
+                                            },
+                                        )
+                                    },
+                            )
+                            if (!comparingOriginal) {
+                                if (tool == Tool.DepthStudio && !aiDepthMapVisible && !aiMatteVisible) {
+                                    if (aiBrushMode == "off") {
+                                        DepthFocusOverlay(
+                                            focusX = aiEdits.depth.focusX,
+                                            focusY = aiEdits.depth.focusY,
+                                            fittedW = fittedW,
+                                            fittedH = fittedH,
+                                            onTap = { nx, ny ->
+                                                val raw = aiDepthRaw
+                                                val sampled = raw?.let { sampleDepthAt(it, nx, ny) }
+                                                    ?: aiEdits.depth.focusDepth
+                                                pushAi(
+                                                    aiEdits.copy(
+                                                        depth = aiEdits.depth.copy(
+                                                            enabled = true,
+                                                            focusEnabled = true,
+                                                            focusX = nx,
+                                                            focusY = ny,
+                                                            focusDepth = sampled,
+                                                        ),
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        AiBrushOverlay(
+                                            strokes = aiEdits.matteStrokes,
+                                            active = aiActiveStroke,
+                                            brushSize = aiBrushSize,
+                                            fittedW = fittedW,
+                                            fittedH = fittedH,
+                                            addStroke = aiBrushMode == "add",
+                                            onActive = { aiActiveStroke = it },
+                                            onStroke = { stroke ->
+                                                pushAi(
+                                                    aiEdits.copy(
+                                                        matteStrokes = aiEdits.matteStrokes + stroke,
+                                                        depth = aiEdits.depth.copy(enabled = true),
+                                                    ),
+                                                )
+                                                aiMapsVersion++
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                } else if (tool == Tool.Regions && !aiMatteVisible && aiBrushMode != "off") {
+                                    AiBrushOverlay(
+                                        strokes = aiEdits.matteStrokes,
+                                        active = aiActiveStroke,
+                                        brushSize = aiBrushSize,
+                                        fittedW = fittedW,
+                                        fittedH = fittedH,
+                                        addStroke = aiBrushMode == "add",
+                                        onActive = { aiActiveStroke = it },
+                                        onStroke = { stroke ->
+                                            pushAi(aiEdits.copy(matteStrokes = aiEdits.matteStrokes + stroke))
+                                            aiMapsVersion++
                                         },
+                                        modifier = Modifier.fillMaxSize(),
                                     )
-                                },
-                        )
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -1009,10 +1425,12 @@ private fun EditorScreenContent(
                         brushPreview = false
                     } else {
                         history.lastOrNull()?.let { prev ->
-                            redoStack = (redoStack + HistoryEntry(params, removalOps)).takeLast(40)
+                            redoStack = (redoStack + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
                             params = prev.params
+                            aiEdits = prev.ai
                             setRemovalList(prev.removals)
                             clearRemovalDraft()
+                            gradePreviewParams = null
                             history = history.dropLast(1)
                         }
                     }
@@ -1023,10 +1441,12 @@ private fun EditorScreenContent(
                     enabled = redoStack.isNotEmpty() && !removing && candidate == null,
                 ) {
                     redoStack.lastOrNull()?.let { next ->
-                        history = (history + HistoryEntry(params, removalOps)).takeLast(40)
+                        history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
                         params = next.params
+                        aiEdits = next.ai
                         setRemovalList(next.removals)
                         clearRemovalDraft()
+                        gradePreviewParams = null
                         redoStack = redoStack.dropLast(1)
                     }
                 }
@@ -1038,7 +1458,7 @@ private fun EditorScreenContent(
                                 val bmp = renderFullRes(
                                     context, photo, params, cropX, cropY, cropW, cropH,
                                     angle, quarterTurns, flipH, flipV,
-                                    removals = removalOps, maxEdge = 2400,
+                                    removals = removalOps, aiEdits = aiEdits, maxEdge = 2400,
                                 )
                                 val file = File(context.cacheDir, "merona-share.jpg")
                                 file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 96, it) }
@@ -1347,10 +1767,17 @@ private fun EditorScreenContent(
                     )
                 }
 
-                Tool.Ai -> AiToolsPanel(
+                Tool.Ai -> AiStudioHub(
                     model = activeAiModel ?: ModelRepository.defaultModel(),
                     installedCount = modelState.installed.size,
+                    packState = packState,
                     onObjectRemover = { enterObjectRemover() },
+                    onDepthStudio = { enterDepthStudio() },
+                    onRegions = { enterRegions() },
+                    onDetail = { enterDetail() },
+                    onCleanDetail = { enterCleanDetail() },
+                    onGradeAssist = { enterGradeAssist() },
+                    onSky = { enterSky() },
                     onManageModels = onOpenModelSettings,
                 )
 
@@ -1376,6 +1803,138 @@ private fun EditorScreenContent(
                     onManageModels = onOpenModelSettings,
                 )
 
+                Tool.DepthStudio -> DepthStudioPanel(
+                    state = aiEdits.depth,
+                    mapsReady = aiMapsReady,
+                    analyzing = analyzingAi,
+                    depthMapVisible = aiDepthMapVisible,
+                    matteVisible = aiMatteVisible,
+                    brushMode = aiBrushMode,
+                    strokeCount = aiEdits.matteStrokes.size,
+                    packInstalled = AiEffects.portraitPackReady(),
+                    onChange = { pushAi(aiEdits.copy(depth = it)) },
+                    onAnalyze = { analyzeMaps(true, true, false, force = true) },
+                    onDepthMapVisible = { aiDepthMapVisible = it },
+                    onMatteVisible = { aiMatteVisible = it },
+                    onBrushMode = { aiBrushMode = it },
+                    onClearStrokes = { pushAi(aiEdits.copy(matteStrokes = emptyList())) },
+                    onSaveDepthMap = {
+                        val depth = aiDepthRaw ?: AiStore.loadBitmap(AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP))
+                        if (depth == null) {
+                            notify("Analyze maps first", error = true)
+                        } else {
+                            scope.launch {
+                                val ok = withContext(Dispatchers.Default) {
+                                    savePngToGallery(context, depth, "merona-depth-${System.currentTimeMillis()}.png")
+                                }
+                                notify(if (ok) "Depth map saved to Pictures/Merona" else "Could not save depth map", error = !ok)
+                            }
+                        }
+                    },
+                    onManageModels = onOpenModelSettings,
+                    onBack = { resetAiView(); tool = Tool.Ai },
+                )
+
+                Tool.Regions -> RegionsPanel(
+                    edits = aiEdits,
+                    packInstalled = AiEffects.portraitPackReady() && AiEffects.objectPackReady(),
+                    analyzing = analyzingAi,
+                    matteVisible = aiMatteVisible,
+                    brushMode = aiBrushMode,
+                    onChange = { pushAi(it) },
+                    onGenerate = { objectMask ->
+                        pushAi(
+                            aiEdits.copy(
+                                matteModel = if (objectMask) "object" else "portrait",
+                                matteStrokes = emptyList(),
+                            ),
+                        )
+                        analyzeMaps(true, false, false, objectMask = objectMask, force = true)
+                    },
+                    onMatteVisible = { aiMatteVisible = it },
+                    onBrushMode = { aiBrushMode = it },
+                    onCutout = {
+                        val base = preview
+                        val matte = aiMatteRaw ?: AiStore.loadMatteRefined(context, aiPhotoName, aiEdits)
+                        if (base == null || matte == null) {
+                            notify("Generate a subject mask first", error = true)
+                        } else {
+                            scope.launch {
+                                val ok = withContext(Dispatchers.Default) {
+                                    val cut = AiEffects.cutout(base, matte)
+                                    val saved = savePngToGallery(context, cut, "merona-cutout-${System.currentTimeMillis()}.png")
+                                    cut.recycle()
+                                    saved
+                                }
+                                notify(if (ok) "Cutout saved to Pictures/Merona" else "Could not save cutout", error = !ok)
+                            }
+                        }
+                    },
+                    onSendDepthStudio = { enterDepthStudio() },
+                    onManageModels = onOpenModelSettings,
+                    onBack = { resetAiView(); tool = Tool.Ai },
+                )
+
+                Tool.Detail -> DetailPanel(
+                    state = aiEdits.detail,
+                    packInstalled = AiEffects.detailPackReady(),
+                    baseWidth = preview?.width ?: loaded?.working?.width()?.toInt() ?: 0,
+                    baseHeight = preview?.height ?: loaded?.working?.height()?.toInt() ?: 0,
+                    onChange = { pushAi(aiEdits.copy(detail = it)) },
+                    onManageModels = onOpenModelSettings,
+                    onBack = { resetAiView(); tool = Tool.Ai },
+                )
+
+                Tool.CleanDetail -> CleanDetailPanel(
+                    state = aiEdits.cleanDetail,
+                    packInstalled = AiEffects.cleanDetailPackReady(),
+                    analysis = cleanDetailAnalysis,
+                    darkEnough = cleanDetailDarkEnough,
+                    onChange = { pushAi(aiEdits.copy(cleanDetail = it)) },
+                    onManageModels = onOpenModelSettings,
+                    onBack = { resetAiView(); tool = Tool.Ai },
+                )
+
+                Tool.GradeAssist -> GradeAssistPanel(
+                    suggestions = gradeSuggestions,
+                    thumbs = gradeThumbs,
+                    selectedIndex = gradeSelected,
+                    amount = gradeAmount,
+                    onSelect = { idx, amt ->
+                        gradeSelected = idx
+                        gradeAmount = amt
+                        gradePreviewParams = gradeSuggestions.getOrNull(idx)?.let { GradeAssist.scale(it.params, amt) }
+                    },
+                    onAmount = { amt ->
+                        gradeAmount = amt
+                        gradePreviewParams = gradeSuggestions.getOrNull(gradeSelected)?.let { GradeAssist.scale(it.params, amt) }
+                    },
+                    onApply = {
+                        gradeSuggestions.getOrNull(gradeSelected)?.let { sugg ->
+                            push(params)
+                            params = GradeAssist.scale(sugg.params, gradeAmount)
+                            currentName = sugg.name
+                            activePresetBase = null
+                            presetAmount = 1f
+                            gradePreviewParams = null
+                            notify("Applied ${sugg.name}")
+                        }
+                    },
+                    onCancel = { gradePreviewParams = null },
+                    onBack = { resetAiView(); tool = Tool.Ai },
+                )
+
+                Tool.Sky -> SkyPanel(
+                    state = aiEdits.sky,
+                    packInstalled = AiEffects.skyPackReady(),
+                    analyzing = analyzingAi,
+                    skyFound = aiSkyFound,
+                    onChange = { pushAi(aiEdits.copy(sky = it)) },
+                    onAnalyze = { analyzeMaps(false, false, true, force = true) },
+                    onManageModels = onOpenModelSettings,
+                    onBack = { resetAiView(); tool = Tool.Ai },
+                )
+
                 Tool.None -> Unit
             }
 
@@ -1387,44 +1946,69 @@ private fun EditorScreenContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ToolButton("Presets", Icons.Rounded.PhotoFilter, tool == Tool.Presets) {
-                        if (tool == Tool.RemoveObject) {
-                            clearRemovalDraft()
+                        if (isAiTool(tool)) {
+                            if (tool == Tool.RemoveObject) clearRemovalDraft()
+                            resetAiView()
                             zoom = 1f; panX = 0f; panY = 0f
                         }
                         tool = if (tool == Tool.Presets) Tool.None else Tool.Presets
                     }
                     ToolButton("Crop", Icons.Rounded.Crop, tool == Tool.Crop) {
-                        if (tool == Tool.RemoveObject) clearRemovalDraft()
+                        if (isAiTool(tool)) {
+                            if (tool == Tool.RemoveObject) clearRemovalDraft()
+                            resetAiView()
+                        }
                         tool = if (tool == Tool.Crop) Tool.None else Tool.Crop
                         zoom = 1f; panX = 0f; panY = 0f
                     }
                     ToolButton("Edit", Icons.Rounded.Tune, tool == Tool.Edit) {
-                        if (tool == Tool.RemoveObject) {
-                            clearRemovalDraft()
+                        if (isAiTool(tool)) {
+                            if (tool == Tool.RemoveObject) clearRemovalDraft()
+                            resetAiView()
                             zoom = 1f; panX = 0f; panY = 0f
                         }
                         tool = if (tool == Tool.Edit) Tool.None else Tool.Edit
                     }
-                    ToolButton("Mask", Icons.Rounded.Brush, active = false, soon = true) {
-                        notify("Masking is coming soon")
+                    ToolButton("Regions", Icons.Rounded.Brush, tool == Tool.Regions) {
+                        if (tool == Tool.Regions) {
+                            resetAiView()
+                            tool = Tool.None
+                        } else {
+                            if (isAiTool(tool)) {
+                                if (tool == Tool.RemoveObject) clearRemovalDraft()
+                                zoom = 1f; panX = 0f; panY = 0f
+                            }
+                            enterRegions()
+                        }
                     }
                     ToolButton(
                         "AI",
                         Icons.Rounded.AutoAwesome,
-                        tool == Tool.Ai || tool == Tool.RemoveObject,
+                        isAiTool(tool),
                     ) {
-                        if (tool == Tool.Ai || tool == Tool.RemoveObject) {
-                            if (tool == Tool.RemoveObject) {
-                                zoom = 1f; panX = 0f; panY = 0f
+                        when {
+                            tool == Tool.Ai -> {
+                                resetAiView()
+                                tool = Tool.None
                             }
-                            tool = Tool.None
-                            clearRemovalDraft()
-                        } else {
-                            tool = Tool.Ai
-                            zoom = 1f
-                            panX = 0f
-                            panY = 0f
-                            activeAiModel = ModelRepository.defaultModel()
+                            tool == Tool.RemoveObject -> {
+                                clearRemovalDraft()
+                                resetAiView()
+                                zoom = 1f; panX = 0f; panY = 0f
+                                tool = Tool.Ai
+                            }
+                            isAiTool(tool) -> {
+                                resetAiView()
+                                tool = Tool.Ai
+                            }
+                            else -> {
+                                resetAiView()
+                                tool = Tool.Ai
+                                zoom = 1f
+                                panX = 0f
+                                panY = 0f
+                                activeAiModel = ModelRepository.defaultModel()
+                            }
                         }
                     }
                 }
@@ -2806,6 +3390,7 @@ private fun renderFullRes(
     flipH: Boolean = false,
     flipV: Boolean = false,
     removals: List<RemovalOp> = emptyList(),
+    aiEdits: AiEdits? = null,
     maxEdge: Int = EXPORT_MAX,
 ): Bitmap {
     var img = BitmapLoader.openWorkingImage(
@@ -2818,5 +3403,11 @@ private fun renderFullRes(
     if (quarterTurns % 4 != 0) img = imageRotate90(img, (quarterTurns % 4).toUInt())
     if (flipH || flipV) img = imageFlip(img, flipH, flipV)
     val cropped = imageCrop(img, cropX, cropY, cropW, cropH, angle)
-    return renderBitmap(cropped, params)
+    val rendered = renderBitmap(cropped, params)
+    val edits = aiEdits ?: photo?.name?.let { AiStore.loadEdits(context, it) } ?: AiEdits()
+    return if (edits.isActive) {
+        AiEffects.apply(context, photo?.name ?: "sample-photo.jpg", rendered, edits, forExport = true)
+    } else {
+        rendered
+    }
 }

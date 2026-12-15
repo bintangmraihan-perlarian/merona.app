@@ -348,7 +348,7 @@ object ModelRepository {
 
     private fun refreshInstalled() {
         if (!::appContext.isInitialized) return
-        val known = ModelCatalog.models.map { it.id }.toSet()
+        val known = (ModelCatalog.models.map { it.id } + AiPackCatalog.packs.map { it.id }).toSet()
         runCatching {
             modelsRoot().listFiles()?.forEach { dir ->
                 if (dir.isDirectory && dir.name !in known) dir.deleteRecursively()

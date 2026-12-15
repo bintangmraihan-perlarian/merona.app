@@ -20,8 +20,8 @@ android {
         applicationId = "app.merona.photo"
         minSdk = 29
         targetSdk = 36
-        versionCode = 62
-        versionName = "0.9.3"
+        versionCode = 63
+        versionName = "0.9.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

@@ -31,6 +31,7 @@ object AiPackCatalog {
     const val DETAIL_ID = "detail-2x"
     const val LOWLIGHT_ID = "clean-detail"
     const val SKY_ID = "sky-grade"
+    const val SKIES_ID = "merona-skies"
 
     const val MODNET_FILE = "modnet.onnx"
     const val DEPTH_FILE = "depth_v2_small.onnx"
@@ -165,6 +166,52 @@ object AiPackCatalog {
             license = "MIT (confirm upstream notice)",
             sourceLabel = "Hugging Face: Realcat/skywater_seg",
             sourceUrl = "https://huggingface.co/Realcat/skywater_seg",
+        ),
+        AiModelPack(
+            id = SKIES_ID,
+            name = "Merona Skies",
+            summary = "Five photographic sky plates for Sky Swap",
+            description = "Real 2K HDR sky captures from Poly Haven, tone mapped on the phone and " +
+                "matched to each photo's light. Clear Day, Golden Hour, Dusk, Storm, and Night. " +
+                "CC0 sources. No procedural gradients.",
+            files = listOf(
+                AiPackFile(
+                    fileName = "kloofendal_48d_partly_cloudy_puresky_2k.hdr",
+                    url = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr",
+                    sha256 = "5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198",
+                    bytes = 5_451_493L,
+                ),
+                AiPackFile(
+                    fileName = "qwantani_sunset_puresky_2k.hdr",
+                    url = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_sunset_puresky_2k.hdr",
+                    sha256 = "d66e08231e9c09ca40c6d035214ae8efb638782745c82addbb2a063fa32cabef",
+                    bytes = 4_171_959L,
+                ),
+                AiPackFile(
+                    fileName = "qwantani_dusk_2_puresky_2k.hdr",
+                    url = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_dusk_2_puresky_2k.hdr",
+                    sha256 = "440d1b5d29c79bea0985a13777642df6829e80399602a9d5f39bc20203ae6d1b",
+                    bytes = 4_612_798L,
+                ),
+                AiPackFile(
+                    fileName = "kloofendal_overcast_puresky_2k.hdr",
+                    url = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_overcast_puresky_2k.hdr",
+                    sha256 = "312b1b04b7f10057a4f1418abc59d1166c8933cc93fc72051502edaf8d6b2fcd",
+                    bytes = 4_335_717L,
+                ),
+                AiPackFile(
+                    fileName = "qwantani_night_puresky_2k.hdr",
+                    url = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_night_puresky_2k.hdr",
+                    sha256 = "d458fe7f20969d89eedbb7ae12d346abf68c86d844235696e7d70baad3e04cf0",
+                    bytes = 5_461_210L,
+                ),
+            ),
+            minRamGb = 4,
+            speed = "Instant after one-time decode",
+            bestFor = "Realistic sky replacement",
+            license = "CC0 (Poly Haven)",
+            sourceLabel = "Poly Haven pure sky HDRIs (CC0)",
+            sourceUrl = "https://polyhaven.com/license",
         ),
     )
 

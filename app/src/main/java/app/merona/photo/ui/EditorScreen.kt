@@ -123,6 +123,11 @@ import app.merona.photo.ai.AiPackCatalog
 import app.merona.photo.ai.AiPackRepository
 import app.merona.photo.ai.AiPackUiState
 import app.merona.photo.ai.AiStore
+import app.merona.photo.ai.EditRegion
+import app.merona.photo.ai.LocalEdit
+import app.merona.photo.ai.RegionEffects
+import app.merona.photo.ai.RegionMasks
+import app.merona.photo.ai.RegionStore
 import app.merona.photo.ai.CleanDetailState
 import app.merona.photo.ai.DepthStudioState
 import app.merona.photo.ai.DetailState
@@ -185,6 +190,7 @@ private data class HistoryEntry(
     val params: EditParams,
     val removals: List<RemovalOp>,
     val ai: AiEdits = AiEdits(),
+    val regions: List<EditRegion> = emptyList(),
 )
 
 private data class MapsLoaded(
@@ -320,6 +326,18 @@ private fun EditorScreenContent(
     var sidecarLoaded by remember { mutableStateOf(false) }
     var removalOps by remember { mutableStateOf<List<RemovalOp>>(emptyList()) }
     var aiEdits by remember { mutableStateOf(AiEdits()) }
+    var regions by remember { mutableStateOf<List<EditRegion>>(emptyList()) }
+    var regionsLoaded by remember { mutableStateOf(false) }
+    var selectedRegionId by remember { mutableStateOf<String?>(null) }
+    var regionMode by remember { mutableStateOf("mask") }
+    var regionAdjustTab by remember { mutableStateOf("Light") }
+    var regionBrushMode by remember { mutableStateOf("off") }
+    var regionBrushSize by remember { mutableFloatStateOf(0.06f) }
+    var regionMatteVisible by remember { mutableStateOf(true) }
+    var regionAnalyzing by remember { mutableStateOf(false) }
+    var regionPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var regionClipboard by remember { mutableStateOf<LocalEdit?>(null) }
+    var regionLastChange by remember { mutableLongStateOf(0L) }
     var aiPreview by remember { mutableStateOf<Bitmap?>(null) }
     var aiMapsVersion by remember { mutableIntStateOf(0) }
     var analyzingAi by remember { mutableStateOf(false) }
@@ -466,7 +484,7 @@ private fun EditorScreenContent(
                 val loadedParams = sidecar?.params ?: params
                 if (ops.isNotEmpty()) {
                     history = ops.indices
-                        .map { index -> HistoryEntry(loadedParams, ops.take(index), aiLoaded) }
+                        .map { index -> HistoryEntry(loadedParams, ops.take(index), aiLoaded, regions) }
                         .takeLast(40)
                     redoStack = emptyList()
                 }
@@ -487,6 +505,21 @@ private fun EditorScreenContent(
         }.onFailure {
             notify("Could not open photo: ${it.message}", error = true)
         }
+    }
+
+    LaunchedEffect(photo?.uri) {
+        val name = photo?.name
+        val loadedRegions = if (name != null) withContext(Dispatchers.IO) { RegionStore.load(context, name) } else emptyList()
+        regions = loadedRegions
+        selectedRegionId = loadedRegions.firstOrNull()?.id
+        regionsLoaded = true
+    }
+
+    // Persist regions independently from global edits and AI settings.
+    LaunchedEffect(loaded, regionsLoaded, regions) {
+        if (loaded == null || !regionsLoaded) return@LaunchedEffect
+        val name = photo?.name ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) { RegionStore.save(context, name, regions) }
     }
 
     // Render live small thumbnails of the CURRENT photo across all presets when Presets tab opens.
@@ -545,6 +578,11 @@ private fun EditorScreenContent(
                 AiStore.cacheFile(context, aiPhotoName, AiStore.MATTE_AUTO).delete()
                 AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP).delete()
                 AiStore.cacheFile(context, aiPhotoName, AiStore.SKY_MAP).delete()
+                regions.forEach { r ->
+                    if (r.mask.source == "person" || r.mask.source == "object" || r.mask.source == "sky") {
+                        RegionStore.autoFile(context, aiPhotoName, r.id, r.mask.source).delete()
+                    }
+                }
             }
             aiMapsVersion++
             aiMapsReady = false
@@ -612,11 +650,24 @@ private fun EditorScreenContent(
         aiPreview = result
     }
 
+    // Regions are applied after global edits and AI, in list order.
+    LaunchedEffect(preview, aiPreview, regions, aiPhotoName, aiMapsVersion) {
+        val base = aiPreview ?: preview ?: return@LaunchedEffect
+        if (regions.none { it.visible && it.edit.isActive && it.opacity > 0.001f }) {
+            regionPreview = null
+            return@LaunchedEffect
+        }
+        val result = withContext(Dispatchers.Default) {
+            runCatching { RegionEffects.apply(context, aiPhotoName, base, regions) }.getOrNull()
+        }
+        regionPreview = if (result != null && result !== base) result else null
+    }
+
     // Save edited preview thumbnail to disk (debounced) so Home shows the latest edited look.
-    LaunchedEffect(preview, aiPreview, dragging, tool, analyzingAi) {
-        val bmp = aiPreview ?: preview ?: return@LaunchedEffect
+    LaunchedEffect(preview, aiPreview, regionPreview, dragging, tool, analyzingAi, regionAnalyzing) {
+        val bmp = regionPreview ?: aiPreview ?: preview ?: return@LaunchedEffect
         val name = photo?.name ?: return@LaunchedEffect
-        if (dragging || analyzingAi || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
+        if (dragging || analyzingAi || regionAnalyzing || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
         delay(350)
         withContext(Dispatchers.IO) {
             runCatching {
@@ -655,7 +706,7 @@ private fun EditorScreenContent(
             return
         }
         if (p != params) {
-            history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
+            history = (history + HistoryEntry(params, removalOps, aiEdits, regions)).takeLast(40)
             redoStack = emptyList()
             params = p
         }
@@ -667,7 +718,7 @@ private fun EditorScreenContent(
         } else if (!isDragging && dragging) {
             val start = dragStartParams
             if (start != null && start != params) {
-                history = (history + HistoryEntry(start, removalOps, aiEdits)).takeLast(40)
+                history = (history + HistoryEntry(start, removalOps, aiEdits, regions)).takeLast(40)
                 redoStack = emptyList()
             }
             dragStartParams = null
@@ -687,11 +738,22 @@ private fun EditorScreenContent(
         if (next == aiEdits) return
         val now = SystemClock.uptimeMillis()
         if (now - aiLastChange > 600L) {
-            history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
+            history = (history + HistoryEntry(params, removalOps, aiEdits, regions)).takeLast(40)
             redoStack = emptyList()
         }
         aiLastChange = now
         aiEdits = next
+    }
+
+    fun pushRegions(next: List<EditRegion>, force: Boolean = false) {
+        if (next == regions) return
+        val now = SystemClock.uptimeMillis()
+        if (force || now - regionLastChange > 600L) {
+            history = (history + HistoryEntry(params, removalOps, aiEdits, regions)).takeLast(40)
+            redoStack = emptyList()
+        }
+        regionLastChange = now
+        regions = next
     }
 
     fun analyzeMaps(
@@ -817,8 +879,61 @@ private fun EditorScreenContent(
     fun enterRegions() {
         resetAiView()
         tool = Tool.Regions
-        val ready = AiStore.cacheFile(context, aiPhotoName, AiStore.MATTE_AUTO).isFile
-        if (!ready) analyzeMaps(true, false, false, objectMask = aiEdits.matteModel == "object")
+        regionMode = "mask"
+        regionMatteVisible = true
+        if (regions.isEmpty()) {
+            val fresh = RegionStore.newRegion(1)
+            regions = listOf(fresh)
+            selectedRegionId = fresh.id
+            regionBrushMode = "add"
+        } else {
+            if (selectedRegionId == null || regions.none { it.id == selectedRegionId }) {
+                selectedRegionId = regions.first().id
+            }
+            regionBrushMode = if (regions.first { it.id == selectedRegionId }.mask.source == "brush") "add" else "off"
+        }
+    }
+
+    fun generateRegionAuto(regionId: String, source: String) {
+        if (regionAnalyzing) return
+        val name = photo?.name ?: return
+        val base = aiPreview ?: preview
+        if (base == null) { notify("Photo is not ready yet"); return }
+        val packOk = when (source) {
+            "person", "object" -> AiEffects.portraitPackReady()
+            "sky" -> AiEffects.skyPackReady()
+            else -> true
+        }
+        if (!packOk) {
+            notify("Download the model pack in Manage models", error = true)
+            return
+        }
+        regionAnalyzing = true
+        scope.launch {
+            val ok = runCatching {
+                withContext(Dispatchers.Default) {
+                    val long = maxOf(base.width, base.height)
+                    val maxSide = 1024
+                    val small = if (long > maxSide) Bitmap.createScaledBitmap(base, (base.width * maxSide / long).coerceAtLeast(1), (base.height * maxSide / long).coerceAtLeast(1), true) else base
+                    val bmp = when (source) {
+                        "person" -> VisionEngine.generateMatte(small, AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.MODNET_FILE) ?: error("MODNet is missing"), true)
+                        "object" -> VisionEngine.generateMatte(small, AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.U2NETP_FILE) ?: error("U2Netp is missing"), false)
+                        else -> VisionEngine.generateSky(small, AiEffects.modelFile(AiPackCatalog.SKY_ID, AiPackCatalog.SKY_FILE) ?: error("SkyWater is missing"))
+                    }
+                    val file = RegionStore.autoFile(context, name, regionId, source)
+                    AiStore.saveBitmap(file, bmp)
+                    bmp.recycle()
+                    if (small !== base) small.recycle()
+                    VisionEngine.close()
+                }
+                true
+            }.getOrElse { notify(it.message ?: "Mask analysis failed", error = true); false }
+            regionAnalyzing = false
+            if (ok) {
+                aiMapsVersion++
+                notify("Region mask ready")
+            }
+        }
     }
 
     fun enterSky() {
@@ -989,7 +1104,7 @@ private fun EditorScreenContent(
                     patchFile = file,
                 )
                 val nextOps = removalOps + op
-                history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
+                history = (history + HistoryEntry(params, removalOps, aiEdits, regions)).takeLast(40)
                 redoStack = emptyList()
                 loaded = l.copy(
                     working = c.base,
@@ -1033,6 +1148,7 @@ private fun EditorScreenContent(
                         flipV = flipV,
                         removals = removalOps,
                         aiEdits = aiEdits,
+                        regions = regions,
                         config = config,
                     )
                 }
@@ -1047,13 +1163,13 @@ private fun EditorScreenContent(
         background = {
             val mapPreview = when {
                 tool == Tool.DepthStudio && aiDepthMapVisible -> aiDepthPreviewBmp
-                (tool == Tool.DepthStudio || tool == Tool.Regions) && aiMatteVisible -> aiMattePreviewBmp
+                tool == Tool.DepthStudio && aiMatteVisible -> aiMattePreviewBmp
                 else -> null
             }
             val shown = when {
                 tool == Tool.RemoveObject && candidate != null -> candidate!!.preview
                 mapPreview != null -> mapPreview
-                else -> aiPreview ?: preview
+                else -> regionPreview ?: aiPreview ?: preview
             }
             if (shown != null) {
                 val topPad = if (tool == Tool.Crop) 68.dp else 0.dp
@@ -1064,7 +1180,7 @@ private fun EditorScreenContent(
                     Tool.Ai -> 276.dp
                     Tool.RemoveObject -> 292.dp
                     Tool.DepthStudio -> 396.dp
-                    Tool.Regions -> 378.dp
+                    Tool.Regions -> 392.dp
                     Tool.Detail -> 300.dp
                     Tool.CleanDetail -> 292.dp
                     Tool.GradeAssist -> 396.dp
@@ -1353,21 +1469,32 @@ private fun EditorScreenContent(
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
-                                } else if (tool == Tool.Regions && !aiMatteVisible && aiBrushMode != "off") {
-                                    AiBrushOverlay(
-                                        strokes = aiEdits.matteStrokes,
-                                        active = aiActiveStroke,
-                                        brushSize = aiBrushSize,
-                                        fittedW = fittedW,
-                                        fittedH = fittedH,
-                                        addStroke = aiBrushMode == "add",
-                                        onActive = { aiActiveStroke = it },
-                                        onStroke = { stroke ->
-                                            pushAi(aiEdits.copy(matteStrokes = aiEdits.matteStrokes + stroke))
-                                            aiMapsVersion++
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                } else if (tool == Tool.Regions) {
+                                    val regionBase = aiPreview ?: preview
+                                    val selectedRegion = regions.firstOrNull { it.id == selectedRegionId } ?: regions.firstOrNull()
+                                    if (regionBase != null && selectedRegion != null) {
+                                        RegionMaskOverlay(
+                                            region = selectedRegion,
+                                            photoName = aiPhotoName,
+                                            base = regionBase,
+                                            matteVisible = regionMatteVisible,
+                                            brushMode = if (regionMode == "mask") regionBrushMode else "off",
+                                            brushSize = regionBrushSize,
+                                            maskVersion = aiMapsVersion,
+                                            fittedW = fittedW,
+                                            fittedH = fittedH,
+                                            zoom = zoom,
+                                            panX = panX,
+                                            panY = panY,
+                                            onRegionChange = { updated ->
+                                                pushRegions(regions.map { if (it.id == updated.id) updated else it })
+                                            },
+                                            onTransform = { z, px, py ->
+                                                zoom = z; panX = px; panY = py
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1425,9 +1552,11 @@ private fun EditorScreenContent(
                         brushPreview = false
                     } else {
                         history.lastOrNull()?.let { prev ->
-                            redoStack = (redoStack + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
+                            redoStack = (redoStack + HistoryEntry(params, removalOps, aiEdits, regions)).takeLast(40)
                             params = prev.params
                             aiEdits = prev.ai
+                            regions = prev.regions
+                            selectedRegionId = prev.regions.firstOrNull { it.id == selectedRegionId }?.id ?: prev.regions.firstOrNull()?.id
                             setRemovalList(prev.removals)
                             clearRemovalDraft()
                             gradePreviewParams = null
@@ -1441,9 +1570,11 @@ private fun EditorScreenContent(
                     enabled = redoStack.isNotEmpty() && !removing && candidate == null,
                 ) {
                     redoStack.lastOrNull()?.let { next ->
-                        history = (history + HistoryEntry(params, removalOps, aiEdits)).takeLast(40)
+                        history = (history + HistoryEntry(params, removalOps, aiEdits, regions)).takeLast(40)
                         params = next.params
                         aiEdits = next.ai
+                        regions = next.regions
+                        selectedRegionId = next.regions.firstOrNull { it.id == selectedRegionId }?.id ?: next.regions.firstOrNull()?.id
                         setRemovalList(next.removals)
                         clearRemovalDraft()
                         gradePreviewParams = null
@@ -1458,7 +1589,7 @@ private fun EditorScreenContent(
                                 val bmp = renderFullRes(
                                     context, photo, params, cropX, cropY, cropW, cropH,
                                     angle, quarterTurns, flipH, flipV,
-                                    removals = removalOps, aiEdits = aiEdits, maxEdge = 2400,
+                                    removals = removalOps, aiEdits = aiEdits, regions = regions, maxEdge = 2400,
                                 )
                                 val file = File(context.cacheDir, "merona-share.jpg")
                                 file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 96, it) }
@@ -1810,6 +1941,7 @@ private fun EditorScreenContent(
                     depthMapVisible = aiDepthMapVisible,
                     matteVisible = aiMatteVisible,
                     brushMode = aiBrushMode,
+                    brushSize = aiBrushSize,
                     strokeCount = aiEdits.matteStrokes.size,
                     packInstalled = AiEffects.portraitPackReady(),
                     onChange = { pushAi(aiEdits.copy(depth = it)) },
@@ -1817,6 +1949,7 @@ private fun EditorScreenContent(
                     onDepthMapVisible = { aiDepthMapVisible = it },
                     onMatteVisible = { aiMatteVisible = it },
                     onBrushMode = { aiBrushMode = it },
+                    onBrushSize = { aiBrushSize = it },
                     onClearStrokes = { pushAi(aiEdits.copy(matteStrokes = emptyList())) },
                     onSaveDepthMap = {
                         val depth = aiDepthRaw ?: AiStore.loadBitmap(AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP))
@@ -1835,45 +1968,103 @@ private fun EditorScreenContent(
                     onBack = { resetAiView(); tool = Tool.Ai },
                 )
 
-                Tool.Regions -> RegionsPanel(
-                    edits = aiEdits,
-                    packInstalled = AiEffects.portraitPackReady() && AiEffects.objectPackReady(),
-                    analyzing = analyzingAi,
-                    matteVisible = aiMatteVisible,
-                    brushMode = aiBrushMode,
-                    onChange = { pushAi(it) },
-                    onGenerate = { objectMask ->
-                        pushAi(
-                            aiEdits.copy(
-                                matteModel = if (objectMask) "object" else "portrait",
-                                matteStrokes = emptyList(),
-                            ),
-                        )
-                        analyzeMaps(true, false, false, objectMask = objectMask, force = true)
-                    },
-                    onMatteVisible = { aiMatteVisible = it },
-                    onBrushMode = { aiBrushMode = it },
-                    onCutout = {
-                        val base = preview
-                        val matte = aiMatteRaw ?: AiStore.loadMatteRefined(context, aiPhotoName, aiEdits)
-                        if (base == null || matte == null) {
-                            notify("Generate a subject mask first", error = true)
-                        } else {
-                            scope.launch {
-                                val ok = withContext(Dispatchers.Default) {
-                                    val cut = AiEffects.cutout(base, matte)
-                                    val saved = savePngToGallery(context, cut, "merona-cutout-${System.currentTimeMillis()}.png")
-                                    cut.recycle()
-                                    saved
-                                }
-                                notify(if (ok) "Cutout saved to Pictures/Merona" else "Could not save cutout", error = !ok)
+                Tool.Regions -> {
+                    val selectedRegion = regions.firstOrNull { it.id == selectedRegionId } ?: regions.firstOrNull()
+                    RegionsWorkspacePanel(
+                        regions = regions,
+                        selectedId = selectedRegion?.id,
+                        mode = regionMode,
+                        adjustTab = regionAdjustTab,
+                        analyzing = regionAnalyzing,
+                        matteVisible = regionMatteVisible,
+                        brushMode = regionBrushMode,
+                        brushSize = regionBrushSize,
+                        personReady = AiEffects.portraitPackReady(),
+                        objectReady = AiEffects.portraitPackReady() && AiEffects.objectPackReady(),
+                        skyReady = AiEffects.skyPackReady(),
+                        hasCopiedEdit = regionClipboard != null,
+                        onSelect = { id ->
+                            selectedRegionId = id
+                            val r = regions.firstOrNull { it.id == id }
+                            regionBrushMode = if (r?.mask?.source == "brush") "add" else "off"
+                        },
+                        onAdd = {
+                            val fresh = RegionStore.newRegion(regions.size + 1)
+                            pushRegions(regions + fresh, force = true)
+                            selectedRegionId = fresh.id
+                            regionMode = "mask"; regionMatteVisible = true; regionBrushMode = "add"
+                        },
+                        onDuplicate = {
+                            selectedRegion?.let { r ->
+                                val idx = regions.indexOfFirst { it.id == r.id }
+                                val copy = RegionStore.copyEdit(r, regions.size + 1)
+                                val next = regions.toMutableList().apply { add((idx + 1).coerceAtMost(size), copy) }
+                                pushRegions(next, force = true)
+                                selectedRegionId = copy.id
                             }
-                        }
-                    },
-                    onSendDepthStudio = { enterDepthStudio() },
-                    onManageModels = onOpenModelSettings,
-                    onBack = { resetAiView(); tool = Tool.Ai },
-                )
+                        },
+                        onDelete = {
+                            selectedRegion?.let { r ->
+                                val next = regions.filterNot { it.id == r.id }
+                                pushRegions(next, force = true)
+                                selectedRegionId = next.firstOrNull()?.id
+                            }
+                        },
+                        onMove = { dir ->
+                            selectedRegion?.let { r ->
+                                val idx = regions.indexOfFirst { it.id == r.id }
+                                val to = (idx + dir).coerceIn(0, regions.lastIndex)
+                                if (to != idx) {
+                                    val next = regions.toMutableList()
+                                    next.removeAt(idx); next.add(to, r)
+                                    pushRegions(next, force = true)
+                                }
+                            }
+                        },
+                        onMode = { m ->
+                            regionMode = m
+                            regionMatteVisible = m == "mask"
+                        },
+                        onAdjustTab = { regionAdjustTab = it },
+                        onChange = { updated ->
+                            pushRegions(regions.map { if (it.id == updated.id) updated else it })
+                        },
+                        onBrushMode = { regionBrushMode = it },
+                        onBrushSize = { regionBrushSize = it },
+                        onMatteVisible = { regionMatteVisible = it },
+                        onGenerateAuto = { source ->
+                            selectedRegion?.let { generateRegionAuto(it.id, source) }
+                        },
+                        onCutout = {
+                            val base = aiPreview ?: preview
+                            if (base == null || selectedRegion == null) {
+                                notify("Photo is not ready", error = true)
+                            } else {
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.Default) {
+                                        val mask = RegionMasks.build(context, aiPhotoName, selectedRegion, base, base.width, base.height)
+                                        if (mask == null) false else {
+                                            val cut = AiEffects.cutout(base, mask)
+                                            val saved = savePngToGallery(context, cut, "merona-cutout-${System.currentTimeMillis()}.png")
+                                            cut.recycle(); mask.recycle()
+                                            saved
+                                        }
+                                    }
+                                    notify(if (ok) "Cutout saved to Pictures/Merona" else "Could not save cutout", error = !ok)
+                                }
+                            }
+                        },
+                        onOpenDepth = { enterDepthStudio() },
+                        onCopyEdit = { selectedRegion?.let { regionClipboard = it.edit } },
+                        onPasteEdit = {
+                            val clip = regionClipboard
+                            if (clip != null && selectedRegion != null) {
+                                pushRegions(regions.map { if (it.id == selectedRegion.id) it.copy(edit = clip) else it }, force = true)
+                            }
+                        },
+                        onBack = { resetAiView(); tool = Tool.None; zoom = 1f; panX = 0f; panY = 0f },
+                    )
+                }
 
                 Tool.Detail -> DetailPanel(
                     state = aiEdits.detail,
@@ -1927,6 +2118,7 @@ private fun EditorScreenContent(
                 Tool.Sky -> SkyPanel(
                     state = aiEdits.sky,
                     packInstalled = AiEffects.skyPackReady(),
+                    skyPlatesReady = AiPackCatalog.SKIES_ID in packState.installed,
                     analyzing = analyzingAi,
                     skyFound = aiSkyFound,
                     onChange = { pushAi(aiEdits.copy(sky = it)) },
@@ -3391,6 +3583,7 @@ private fun renderFullRes(
     flipV: Boolean = false,
     removals: List<RemovalOp> = emptyList(),
     aiEdits: AiEdits? = null,
+    regions: List<EditRegion>? = null,
     maxEdge: Int = EXPORT_MAX,
 ): Bitmap {
     var img = BitmapLoader.openWorkingImage(
@@ -3405,9 +3598,15 @@ private fun renderFullRes(
     val cropped = imageCrop(img, cropX, cropY, cropW, cropH, angle)
     val rendered = renderBitmap(cropped, params)
     val edits = aiEdits ?: photo?.name?.let { AiStore.loadEdits(context, it) } ?: AiEdits()
-    return if (edits.isActive) {
+    val withAi = if (edits.isActive) {
         AiEffects.apply(context, photo?.name ?: "sample-photo.jpg", rendered, edits, forExport = true)
     } else {
         rendered
+    }
+    val local = regions ?: photo?.name?.let { RegionStore.load(context, it) } ?: emptyList()
+    return if (local.any { it.visible && it.edit.isActive && it.opacity > 0.001f }) {
+        RegionEffects.apply(context, photo?.name ?: "sample-photo.jpg", withAi, local)
+    } else {
+        withAi
     }
 }

@@ -14,12 +14,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** A scalar exposure correction map. One gain for all channels prevents colour casts. */
 data class LowLightGain(
     val width: Int,
     val height: Int,
-    val r: FloatArray,
-    val g: FloatArray,
-    val b: FloatArray,
+    val gain: FloatArray,
 )
 
 /** On-device inference for the vision features: matte, depth, sky, detail, low-light. */
@@ -227,8 +226,8 @@ object VisionEngine {
         val accG = FloatArray(outW * outH)
         val accB = FloatArray(outW * outH)
         val accW = FloatArray(outW * outH)
-        val tile = 256
-        val overlap = 16
+        val tile = 384
+        val overlap = 48
         val step = tile - overlap
         val scale4 = 4
         var x0 = 0
@@ -243,15 +242,28 @@ object VisionEngine {
                 if (region !== source) region.recycle()
                 val destW = rw * scale
                 val destH = rh * scale
-                // Downsample the 4x tile to the requested scale.
-                val tilePixels = IntArray(out.size)
-                for (i in out.indices) tilePixels[i] = out[i]
-                val tile4 = Bitmap.createBitmap(tilePixels, rw * scale4, rh * scale4, Config.ARGB_8888)
-                val scaled = Bitmap.createScaledBitmap(tile4, destW, destH, true)
-                tile4.recycle()
+                // Area-average the native 4x result. Bilinear downscaling discarded the new detail.
+                val factor = scale4 / scale
                 val spx = IntArray(destW * destH)
-                scaled.getPixels(spx, 0, destW, 0, 0, destW, destH)
-                scaled.recycle()
+                for (dy in 0 until destH) {
+                    for (dx in 0 until destW) {
+                        var rr = 0f; var gg = 0f; var bb = 0f
+                        for (sy in 0 until factor) {
+                            val srcY = dy * factor + sy
+                            for (sx in 0 until factor) {
+                                val p = out[srcY * (rw * scale4) + dx * factor + sx]
+                                rr += (p shr 16) and 0xff
+                                gg += (p shr 8) and 0xff
+                                bb += p and 0xff
+                            }
+                        }
+                        val n = (factor * factor).toFloat()
+                        spx[dy * destW + dx] = (0xff shl 24) or
+                            ((rr / n).roundToInt().coerceIn(0, 255) shl 16) or
+                            ((gg / n).roundToInt().coerceIn(0, 255) shl 8) or
+                            (bb / n).roundToInt().coerceIn(0, 255)
+                    }
+                }
                 val ramp = max(1, overlap * scale)
                 for (dy in 0 until destH) {
                     val gy = y0 * scale + dy
@@ -336,19 +348,15 @@ object VisionEngine {
         buffer.rewind()
         val session = sessionFor(modelPath.absolutePath)
         val out = runFloats(session, buffer, longArrayOf(1, 3, ph.toLong(), pw.toLong()), count * 3)
-        val r = FloatArray(count) { i ->
-            val gain = out[i] / max(0.015f, inputArr[i])
-            gain.coerceIn(0.6f, 3.8f)
+        // Use the model only as an illumination estimate. Equal RGB gains preserve the
+        // source photo's colour and make a red or magenta cast impossible.
+        val gain = FloatArray(count) { i ->
+            val inLum = (0.2126f * inputArr[i] + 0.7152f * inputArr[count + i] + 0.0722f * inputArr[count * 2 + i])
+                .coerceAtLeast(0.02f)
+            val outLum = (0.2126f * out[i] + 0.7152f * out[count + i] + 0.0722f * out[count * 2 + i])
+            (outLum / inLum).coerceIn(0.75f, 2.6f)
         }
-        val g = FloatArray(count) { i ->
-            val gain = out[count + i] / max(0.015f, inputArr[count + i])
-            gain.coerceIn(0.6f, 3.8f)
-        }
-        val b = FloatArray(count) { i ->
-            val gain = out[count * 2 + i] / max(0.015f, inputArr[count * 2 + i])
-            gain.coerceIn(0.6f, 3.8f)
-        }
-        return LowLightGain(pw, ph, blurSmall(r, pw, ph), blurSmall(g, pw, ph), blurSmall(b, pw, ph))
+        return LowLightGain(pw, ph, blurSmall(gain, pw, ph))
     }
 
     private fun blurSmall(src: FloatArray, w: Int, h: Int): FloatArray {

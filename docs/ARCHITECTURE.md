@@ -95,7 +95,8 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 
 ## AI studio
 
-0.9.3 adds feature packs and a non-destructive AI stack on top of the colour pipeline:
+0.9.4 adds feature packs, a non-destructive AI stack, and region-based selective editing on top of
+the colour pipeline:
 
 - **Model packs**: `AiPackCatalog` defines grouped packs and per-file pins;
   `AiPackRepository` downloads through DownloadManager, checks each SHA-256, installs under
@@ -115,6 +116,16 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 - **Undo and export**: AI state participates in history alongside colour params and removals.
   Export, share, and batch export load the same sidecar. Camera captures can store a Clean Detail
   step while keeping the full original.
+
+### Regions
+
+`app/ai/Regions.kt` stores ordered regions and their masks. A region is a mask plus a local
+adjustment stack, not a pixel layer. Masks are rebuilt from editable brush strokes, gradient
+parameters, or a colour/luminance rule at preview or export resolution; model masks are cached.
+`RegionEffects` renders each active region with the existing Rust colour pipeline, then blends it
+through its mask in list order, after global colour and AI. Sidecars live in
+`filesDir/regions/`. Local controls exclude lens geometry and AI models. The shared Compose
+mask overlay handles brush, gradient, sampling, and two-finger zoom/pan.
 
 Details are in [AI_FEATURES.md](AI_FEATURES.md).
 

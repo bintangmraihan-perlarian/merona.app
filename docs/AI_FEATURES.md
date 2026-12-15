@@ -1,6 +1,6 @@
 # AI studio features
 
-Merona 0.9.3 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
+Merona 0.9.4 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
 one-time model pack download. Models are never bundled in the APK. The source, size, RAM estimate,
 and licence for each pack are shown in Settings and in the model manager.
 
@@ -12,6 +12,8 @@ and licence for each pack are shown in Settings and in the model manager.
   (14.6 MB total).
 - **Clean Detail**: Retinexformer low-light ONNX model (6.8 MB).
 - **Sky Grade**: SkyWater SegFormer B2 fp32 (99.3 MB).
+- **Merona Skies**: five photographic 2K HDR sky plates from Poly Haven (CC0, 23 MB) for Sky
+  Swap. Tone mapping runs on the phone and the result is cached.
 
 Downloads use Android DownloadManager, keep Wi-Fi-only as the default, and verify each file with
 SHA-256 before installation. Feature packs are stored under
@@ -37,12 +39,24 @@ Depth Studio is non-destructive. Focus, light, and Graphite settings live in `ai
 re-renders them at full resolution. The focus pin and map caches are keyed to the photo. Changing
 geometry after analysis clears stale maps.
 
-### Regions
+### Regions and selective editing
 
-The Regions button opens the shared mask workspace. Auto Person runs MODNet, Auto Object runs
-U2Netp, and both can be refined with Add/Subtract brush strokes stored in the editable sidecar.
-Show matte previews the mask. Save cutout PNG writes a transparent subject cutout to
-Pictures/Merona. The same mask feeds Depth Studio lighting and edge refinement.
+Regions opens without any model pack. Add a region and paint with the brush, draw a linear or
+radial gradient, pick a colour range from the photo, choose a luminance range, or refine with
+Auto Person (MODNet), Auto Object (U2Netp), and Sky (SkyWater). Automatic sources require their
+packs; manual masks and cutout never do.
+
+Multiple regions live in one ordered list. Each has its own mask, colour tag, feather, invert,
+strength, and local adjustment stack. Local tabs are Light, Curve, Colour, Grading, Blur, Effects,
+and Detail. Lens correction, colour-fringing removal, vignette, and AI enhancement stay global.
+Global Edit remains the base edit for the whole image; local controls are neutral by default and
+apply only through the selected region mask. Overlapping regions apply in list order.
+
+The matte overlay is on by default while masking and hides automatically in the Adjust tab. Its
+colour and display opacity are per region and never affect export. One finger paints or drags a
+gradient handle; two fingers zoom and pan, cancelling an in-progress brush stroke. Masks are
+stored as editable strokes and settings in `filesDir/regions/<photo>.json`; cached automatic masks
+are disposable. Save cutout PNG exports the selected region mask.
 
 ### Detail 2x
 
@@ -53,16 +67,19 @@ Detail 2x is a non-destructive enhancement node.
 - Texture levels: Balanced, Keep texture, and Strong cleanup.
 
 The editor shows a fast proxy preview. Export runs the full tiled model in a background worker.
-Because phone CPU time grows steeply with pixels, AI detail export is limited to 1 MP. Larger
-photos should be cropped first; the panel shows the current size and warns when over the limit.
+Export uses area-averaged downsampling from the native 4x result and larger overlapping tiles,
+so Detail Boost keeps the enhancement instead of blurring it away. Preview runs the same AI pass
+on the editing image. Detail export is limited to 4 MP; larger photos should be cropped first.
 The export dialog and share path apply the same node, so dimensions and pixels match.
 
 ### Clean Detail
 
 Clean Detail is exposure-gated. On already bright or heavily highlight-clipped photos the panel
 says the photo is already bright and leaves the toggle off; the user can still enable it manually.
-The Strength slider blends a smooth low-frequency exposure and colour correction over the
-original texture, with highlight protection built in. Large exports run the model on a small proxy
+The model estimates one scalar illumination gain shared by all channels, so it lifts shadows
+without changing colour. A strength slider blends the linear-light correction over the original
+texture, with highlight roll-off built in. A separate RGB gain is never used, preventing red or
+magenta casts. Large exports run the model on a small proxy
 to compute the correction rather than processing every pixel through the neural network.
 
 In Camera, the Low-light AI button enables a capture-time step. The viewfinder stays responsive;
@@ -87,10 +104,11 @@ Sky Grade uses SkyWater to build a soft sky mask, separating sky from water and 
 sky is found the tool says so. Sky-only controls adjust Exposure, Highlights, Dehaze, Clarity,
 Contrast, Saturation, and Temperature without touching the subject.
 
-Sky Swap offers procedural Merona Skies (Clear Day, Golden Hour, Dusk, Storm, Night) with Scale,
-Position X/Y, Rotation, Blend, and Match scene light controls. It blends the chosen sky behind the
-detected mask. Complex reflections, fine branches, and water may need mask refinement. Swapping is
-a composite, not generative sky synthesis.
+Sky Swap uses the downloadable Merona Skies pack: photographic CC0 HDR captures (Clear Day,
+Golden Hour, Dusk, Storm, Night), tone mapped on the phone. Scale, Position X/Y, Rotation, Blend,
+and Match scene light place and match the plate. The renderer samples the real sky texture, then
+blends behind the detected mask. Complex reflections, fine branches, and water may need mask
+refinement. Swapping is a composite, not generative sky synthesis.
 
 ## Sidecars, undo, and export
 
@@ -114,13 +132,16 @@ sidecar and apply the stack after object removal, geometry, and colour rendering
   check the upstream checkpoint dataset notices before redistribution.
 - SkyWater SegFormer B2: https://huggingface.co/Realcat/skywater_seg, MIT; confirm the upstream
   licence notice before redistribution.
+- Merona Skies: Poly Haven pure-sky HDRIs, CC0. Credits and source list are in
+  [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 - Copies of the notices are collected in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Known limits
 
 - MODNet is people-first. U2Netp is a light single-object fallback, not a universal segmenter.
 - Depth is relative, so focus and lighting controls use 0 to 100 rather than metres or f-stops.
-- Detail export is capped at 1 MP on phone CPU; larger images need cropping.
+- Detail export is capped at 4 MP on phone CPU; larger images need cropping.
+- Region local edits exclude lens correction, colour-fringing removal, vignette, and AI models.
 - Clean Detail is conservative and intentionally gated for dark photos.
 - Sky Swap is a designed composite and has limits on water and glass reflections.
 - AOT-GAN, face restoration, diffusion inpainting, and generative expand are not offered.

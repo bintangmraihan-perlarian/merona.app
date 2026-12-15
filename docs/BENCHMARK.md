@@ -43,7 +43,7 @@ through the actual `core::image_render` pipeline, and every operator change is s
    delta below. A change does not ship if it improves the mean but regresses a band that was
    already matched.
 
-## Current result: 0.9.3
+## Current result: 0.9.4
 
 The colour pipeline is unchanged from 0.8.37, where the 210-pair mean reached 3.145. Object
 removal does not alter the preset renderer.

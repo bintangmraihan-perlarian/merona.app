@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  * same code path so what the user sees matches the exported photo.
  */
 object AiEffects {
-    const val MAX_DETAIL_PIXELS = 1_000_000
+    const val MAX_DETAIL_PIXELS = 4_000_000
 
     private const val LUT_SIZE = 4096
     private const val LIN_MAX = 4.0f
@@ -173,9 +173,14 @@ object AiEffects {
         if (edits.sky.isActive) {
             if (forExport) ensureMaps(context, photoName, out, false, false, true, true)
             val sky = AiStore.loadBitmap(AiStore.cacheFile(context, photoName, AiStore.SKY_MAP))
+            var plate: Bitmap? = null
+            if (edits.sky.swapEnabled) {
+                plate = SkyPlates.load(context, edits.sky.skyPreset)
+                if (plate == null && forExport) throw IllegalStateException("Download the Merona Skies pack first")
+            }
             if (sky != null) {
-                val next = applySky(out, sky, edits.sky)
-                sky.recycle()
+                val next = applySky(out, sky, edits.sky, plate)
+                sky.recycle(); plate?.recycle()
                 if (next !== out) { out = next }
             } else if (forExport) {
                 throw IllegalStateException("Sky map is not available")
@@ -267,18 +272,17 @@ object AiEffects {
                 fun bil(arr: FloatArray): Float =
                     (arr[i00] * (1 - fx) + arr[i10] * fx) * (1 - fy) +
                         (arr[i01] * (1 - fx) + arr[i11] * fx) * fy
-                val gr = 1f + strength * (bil(gain.r) - 1f)
-                val gg = 1f + strength * (bil(gain.g) - 1f)
-                val gb = 1f + strength * (bil(gain.b) - 1f)
+                val gScalar = (1f + strength * (bil(gain.gain) - 1f)).coerceIn(0.7f, 2.6f)
+                val gLinear = gScalar.pow(2.2f)
                 val p = src[y * w + x]
-                var r = ((p shr 16) and 0xff) * gr
-                var g = ((p shr 8) and 0xff) * gg
-                var b = (p and 0xff) * gb
-                // Soft highlight protection to avoid clipping lifted night shots.
-                if (r > 235f) r = 235f + (r - 235f) * 0.35f
-                if (g > 235f) g = 235f + (g - 235f) * 0.35f
-                if (b > 235f) b = 235f + (b - 235f) * 0.35f
-                out[y * w + x] = argb(r.roundToInt(), g.roundToInt(), b.roundToInt())
+                var r = lin(p) * gLinear
+                var g = linG(p) * gLinear
+                var b = linB(p) * gLinear
+                // Soft highlight roll-off in linear light. Equal channel gain keeps original chroma.
+                if (r > 0.75f) r = 0.75f + (r - 0.75f) * 0.55f
+                if (g > 0.75f) g = 0.75f + (g - 0.75f) * 0.55f
+                if (b > 0.75f) b = 0.75f + (b - 0.75f) * 0.55f
+                out[y * w + x] = argb(toSrgb(r), toSrgb(g), toSrgb(b))
             }
         }
         return Bitmap.createBitmap(out, w, h, Config.ARGB_8888)
@@ -286,7 +290,7 @@ object AiEffects {
 
     // ---------------------------------------------------------------- Sky Grade / Swap
 
-    private fun applySky(base: Bitmap, mask: Bitmap, state: SkyState): Bitmap {
+    private fun applySky(base: Bitmap, mask: Bitmap, state: SkyState, plate: Bitmap?): Bitmap {
         val w = base.width
         val h = base.height
         val src = IntArray(w * h)
@@ -296,15 +300,26 @@ object AiEffects {
         val mapPx = IntArray(mapW * mapH)
         mask.getPixels(mapPx, 0, mapW, 0, 0, mapW, mapH)
         val out = IntArray(w * h)
-        // Existing sky luminance helps the replacement sky match the scene light level.
+        // Use the detected sky's luminance so replacement light matches the scene, not the ground.
         var skyLumSum = 0.0
-        var skyCount = 0
-        for (i in src.indices) {
-            val p = src[i]
-            skyLumSum += 0.2126 * ((p shr 16) and 0xff) + 0.7152 * ((p shr 8) and 0xff) + 0.0722 * (p and 0xff)
+        var skyWeight = 0.0
+        for (y in 0 until h) {
+            val my = (y.toFloat() / max(1, h - 1) * (mapH - 1)).roundToInt().coerceIn(0, mapH - 1)
+            for (x in 0 until w) {
+                val mx = (x.toFloat() / max(1, w - 1) * (mapW - 1)).roundToInt().coerceIn(0, mapW - 1)
+                val m = ((mapPx[my * mapW + mx] and 0xff) / 255f)
+                if (m > 0.05f) {
+                    val p = src[y * w + x]
+                    val lum = (0.2126 * ((p shr 16) and 0xff) + 0.7152 * ((p shr 8) and 0xff) + 0.0722 * (p and 0xff)) / 255.0
+                    skyLumSum += lum * m
+                    skyWeight += m
+                }
+            }
         }
-        skyLumSum /= 255.0 * max(1, src.size)
-        val skyAverage = skyLumSum.toFloat().coerceIn(0.05f, 0.95f)
+        val skyAverage = (skyLumSum / max(0.001, skyWeight)).toFloat().coerceIn(0.05f, 0.95f)
+        val pw = plate?.width ?: 0
+        val ph = plate?.height ?: 0
+        val platePx = if (plate != null) IntArray(pw * ph).also { plate.getPixels(it, 0, pw, 0, 0, pw, ph) } else null
         for (y in 0 until h) {
             val gy = y.toFloat() / max(1, h - 1) * (mapH - 1)
             val y0 = gy.toInt().coerceIn(0, mapH - 1)
@@ -330,7 +345,11 @@ object AiEffects {
                 val bg = ((p shr 8) and 0xff) / 255f
                 val bb = (p and 0xff) / 255f
                 val skyPixel = if (state.swapEnabled) {
-                    val generated = proceduralSky(state, x.toFloat() / max(1, w - 1), v, skyAverage)
+                    val generated = if (platePx != null && pw > 0 && ph > 0) {
+                        plateSky(platePx, pw, ph, state, x.toFloat() / max(1, w - 1), v, skyAverage)
+                    } else {
+                        floatArrayOf(br, bg, bb)
+                    }
                     if (state.gradeEnabled) gradeSky(generated[0], generated[1], generated[2], state)
                     else generated
                 } else {
@@ -376,47 +395,49 @@ object AiEffects {
         return floatArrayOf(cr.coerceIn(0f, 1f), cg.coerceIn(0f, 1f), cb.coerceIn(0f, 1f))
     }
 
-    private fun proceduralSky(s: SkyState, u: Float, v: Float, avg: Float): FloatArray {
-        // Transform the sky plate for placement.
-        val scale = max(0.25f, s.skyScale)
-        var du = (u - 0.5f) / scale
-        var dv = (v - 0.5f) / scale
+    private fun plateSky(
+        px: IntArray,
+        pw: Int,
+        ph: Int,
+        s: SkyState,
+        u: Float,
+        v: Float,
+        avg: Float,
+    ): FloatArray {
+        val scale = max(0.35f, s.skyScale)
+        // Rotate the sky texture around the frame, then map the upper hemisphere of the
+        // equirectangular plate. Screen top is the zenith; the bottom of the frame is near horizon.
         val rad = Math.toRadians(s.skyRotation.toDouble()).toFloat()
-        val cs = cos(rad)
-        val sn = sin(rad)
-        val rx = du * cs - dv * sn
-        val ry = du * sn + dv * cs
-        val x = (rx + 0.5f - s.skyX).coerceIn(0f, 1f)
-        val y = (ry + 0.5f - s.skyY).coerceIn(0f, 1f)
-        val colors: Array<FloatArray> = when (s.skyPreset) {
-            "golden" -> arrayOf(floatArrayOf(0.24f, 0.33f, 0.58f), floatArrayOf(0.98f, 0.63f, 0.34f))
-            "dusk" -> arrayOf(floatArrayOf(0.12f, 0.12f, 0.32f), floatArrayOf(0.78f, 0.32f, 0.44f))
-            "storm" -> arrayOf(floatArrayOf(0.20f, 0.24f, 0.29f), floatArrayOf(0.55f, 0.59f, 0.63f))
-            "night" -> arrayOf(floatArrayOf(0.015f, 0.025f, 0.08f), floatArrayOf(0.14f, 0.20f, 0.36f))
-            else -> arrayOf(floatArrayOf(0.12f, 0.40f, 0.78f), floatArrayOf(0.73f, 0.87f, 0.97f))
+        val cs = cos(rad); val sn = sin(rad)
+        val du = (u - 0.5f) / scale
+        val dv = (v - 0.5f) / scale
+        val rx = du * cs - dv * sn + 0.5f
+        val ry = du * sn + dv * cs + 0.5f
+        var tu = (rx + s.skyX * 1.5f) % 1f
+        if (tu < 0f) tu += 1f
+        // Sample a broad band from upper sky to near horizon so clouds keep their real
+        // photographed proportions instead of being stretched from a thin strip.
+        val horizon = 0.5f + s.skyY * 0.35f
+        val tv = (horizon + (v - 0.35f) * 1.2f / scale).coerceIn(0f, 0.499f)
+        val fx = tu * (pw - 1)
+        val fy = tv * (ph - 1)
+        val x0 = fx.toInt().coerceIn(0, pw - 1)
+        val x1 = (x0 + 1).coerceAtMost(pw - 1)
+        val y0 = fy.toInt().coerceIn(0, ph - 1)
+        val y1 = (y0 + 1).coerceAtMost(ph - 1)
+        val ax = fx - x0; val ay = fy - y0
+        fun ch(shift: Int): Float {
+            val p00 = ((px[y0 * pw + x0] shr shift) and 0xff) / 255f
+            val p10 = ((px[y0 * pw + x1] shr shift) and 0xff) / 255f
+            val p01 = ((px[y1 * pw + x0] shr shift) and 0xff) / 255f
+            val p11 = ((px[y1 * pw + x1] shr shift) and 0xff) / 255f
+            return (p00 * (1 - ax) + p10 * ax) * (1 - ay) + (p01 * (1 - ax) + p11 * ax) * ay
         }
-        val t = y.coerceIn(0f, 1f)
-        var r = colors[0][0] + (colors[1][0] - colors[0][0]) * t
-        var g = colors[0][1] + (colors[1][1] - colors[0][1]) * t
-        var b = colors[0][2] + (colors[1][2] - colors[0][2]) * t
-        // Soft procedural cloud bands.
-        val band = sin((x * 9f + y * 5f) * 2.1f) * 0.5f + 0.5f
-        val band2 = sin((x * 17f - y * 3f) * 1.7f + 1.3f) * 0.5f + 0.5f
-        val clouds = ((band * 0.6f + band2 * 0.4f - 0.42f) * 1.8f).coerceIn(0f, 1f) * (1f - y * 0.65f)
-        val cloudAmount = when (s.skyPreset) {
-            "storm" -> 0.72f
-            "clear" -> 0.40f
-            "night" -> 0.18f
-            else -> 0.48f
-        } * clouds
-        val cloudColor = if (s.skyPreset == "night") floatArrayOf(0.35f, 0.42f, 0.58f) else floatArrayOf(0.98f, 0.97f, 0.96f)
-        r = r + (cloudColor[0] - r) * cloudAmount
-        g = g + (cloudColor[1] - g) * cloudAmount
-        b = b + (cloudColor[2] - b) * cloudAmount
+        var r = ch(16); var g = ch(8); var b = ch(0)
         if (s.matchLight) {
-            val target = (avg * 1.45f).coerceIn(0.35f, 1.1f)
+            val target = (avg * 1.15f).coerceIn(0.28f, 0.95f)
             val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            val f = (target / max(0.15f, lum)).coerceIn(0.55f, 1.35f)
+            val f = (target / max(0.16f, lum)).coerceIn(0.55f, 1.45f)
             r *= f; g *= f; b *= f
         }
         return floatArrayOf(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
@@ -438,7 +459,7 @@ object AiEffects {
         if (detailCacheBase?.let { it === base } == true && detailCacheKey == key) {
             detailCacheResult?.let { return it }
         }
-        val maxSide = 224
+        val maxSide = 800
         val scale = min(1f, maxSide.toFloat() / max(base.width, base.height))
         val pw = max(16, (base.width * scale).roundToInt())
         val ph = max(16, (base.height * scale).roundToInt())

@@ -91,6 +91,14 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 - ONNX export: https://huggingface.co/Realcat/skywater_seg
 - License: MIT; confirm the upstream license notice before redistribution.
 
+## Merona Skies (Poly Haven HDRIs)
+
+- Files: five 2K pure-sky Radiance HDR plates (Clear Day, Golden Hour, Dusk, Storm, Night).
+- Source: https://polyhaven.com/hdris/skies
+- License: CC0 1.0 Universal, https://polyhaven.com/license
+- Captures: Kloofendal 48d Partly Cloudy, Qwantani Sunset, Qwantani Dusk 2, Kloofendal Overcast,
+  Qwantani Night. Downloaded on demand through Merona Skies and tone mapped on device.
+
 ## Models not offered
 
 ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not downloaded or bundled. Their

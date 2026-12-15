@@ -150,8 +150,8 @@ fun AiStudioHub(
                 Box(Modifier.weight(1f)) {
                     HubCard(
                         "Regions",
-                        if (portraitReady) "Masks and cutout" else "Portrait & Depth pack",
-                        portraitReady,
+                        "Manual masks and cutout",
+                        true,
                         Icons.Rounded.Brush,
                         onRegions,
                     )
@@ -373,6 +373,7 @@ fun DepthStudioPanel(
     depthMapVisible: Boolean,
     matteVisible: Boolean,
     brushMode: String,
+    brushSize: Float,
     strokeCount: Int,
     packInstalled: Boolean,
     onChange: (DepthStudioState) -> Unit,
@@ -380,6 +381,7 @@ fun DepthStudioPanel(
     onDepthMapVisible: (Boolean) -> Unit,
     onMatteVisible: (Boolean) -> Unit,
     onBrushMode: (String) -> Unit,
+    onBrushSize: (Float) -> Unit,
     onClearStrokes: () -> Unit,
     onSaveDepthMap: () -> Unit,
     onManageModels: () -> Unit,
@@ -539,6 +541,9 @@ fun DepthStudioPanel(
                             brushMode,
                             onBrushMode,
                         )
+                        AiSlider("Brush size", brushSize, 0.01f..0.25f, 0.06f, display = { "${(it * 100).toInt()}%" }) {
+                            onBrushSize(it)
+                        }
                         if (strokeCount > 0) {
                             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
                                 ActionText("Clear refine strokes", onClick = onClearStrokes)
@@ -692,7 +697,7 @@ fun DetailPanel(
                 val outW = if (state.mode == "x2") baseWidth * 2 else baseWidth
                 val outH = if (state.mode == "x2") baseHeight * 2 else baseHeight
                 Text(
-                    "Preview uses a fast proxy. Export: $baseWidth×$baseHeight -> $outW×$outH",
+                    "Preview runs the AI pass before export: $baseWidth×$baseHeight -> $outW×$outH",
                     color = palette.muted,
                     style = MeronaType.bodySmall,
                     modifier = Modifier.padding(top = 6.dp),
@@ -700,7 +705,7 @@ fun DetailPanel(
                 if (pixels > AiEffects.MAX_DETAIL_PIXELS) {
                     Text(
                         "This photo has ${"%.2f".format(pixels / 1_000_000f)} MP. Detail export is limited " +
-                            "to 1 MP on phone CPU. Crop the photo to use Detail.",
+                            "to 4 MP on phone CPU. Crop the photo to use Detail.",
                         color = palette.danger,
                         style = MeronaType.bodySmall,
                         modifier = Modifier.padding(top = 4.dp),
@@ -857,6 +862,7 @@ fun GradeAssistPanel(
 fun SkyPanel(
     state: SkyState,
     packInstalled: Boolean,
+    skyPlatesReady: Boolean,
     analyzing: Boolean,
     skyFound: Boolean,
     onChange: (SkyState) -> Unit,
@@ -933,11 +939,17 @@ fun SkyPanel(
                         }
                     }
                 } else {
+                    if (!skyPlatesReady) {
+                        Text("Sky Swap uses the photographic Merona Skies pack. Download it once in Settings.", color = palette.muted, style = MeronaType.bodySmall)
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                            ActionText("Download Merona Skies", primary = true, onClick = onManageModels)
+                        }
+                    } else {
                     ToggleLine("Enable Sky Swap", state.swapEnabled) {
                         onChange(state.copy(swapEnabled = it))
                     }
                     if (state.swapEnabled) {
-                        Text("Merona Skies (procedural, no downloads)", color = palette.muted, style = MeronaType.labelSmall)
+                        Text("Merona Skies (CC0 photographic HDR skies)", color = palette.muted, style = MeronaType.labelSmall)
                         PillRow(SkyPresets, state.skyPreset) { onChange(state.copy(skyPreset = it)) }
                         AiSlider("Scale", state.skyScale, 0.5f..2f, 1f, { "%.2fx".format(it) }) {
                             onChange(state.copy(skyScale = it))
@@ -953,6 +965,7 @@ fun SkyPanel(
                         }
                         AiSlider("Blend", state.skyBlend, 0.1f..1f, 0.85f) { onChange(state.copy(skyBlend = it)) }
                         ToggleLine("Match scene light", state.matchLight) { onChange(state.copy(matchLight = it)) }
+                    }
                     }
                     Text(
                         "Sky Swap blends a Merona sky behind the detected mask. Complex reflections " +

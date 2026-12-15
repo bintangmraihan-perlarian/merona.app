@@ -21,6 +21,11 @@ import.
   <tr>
     <td align="center"><img src="docs/shots/home.jpg" width="220"><br><sub>Library</sub></td>
     <td align="center"><img src="docs/shots/filters.jpg" width="220"><br><sub>Presets</sub></td>
+    <td align="center"><img src="docs/shots/sky.jpg" width="220"><br><sub>Sky Swap</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/shots/regions.jpg" width="220"><br><sub>Regions</sub></td>
+    <td align="center"><img src="docs/shots/editor.jpg" width="220"><br><sub>AI studio</sub></td>
     <td align="center"><img src="docs/shots/tools.jpg" width="220"><br><sub>Develop</sub></td>
   </tr>
 </table>

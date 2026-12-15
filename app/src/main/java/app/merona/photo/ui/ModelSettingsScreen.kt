@@ -48,6 +48,7 @@ import app.merona.photo.ai.DeviceMemoryReader
 import app.merona.photo.ai.DownloadState
 import app.merona.photo.ai.DownloadStatus
 import app.merona.photo.ai.InpaintModel
+import app.merona.photo.ai.ModelCatalog
 import app.merona.photo.ai.ModelRepository
 import app.merona.photo.ai.ModelUiState
 import app.merona.photo.ai.formatBytes
@@ -242,7 +243,8 @@ private fun DeviceCard(
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Download over Wi-Fi only", color = palette.text, style = MeronaType.body)
                 Text(
-                    "LaMa is 208 MB. Mobile data is opt-in.",
+                    "Largest model is ${formatBytes(ModelCatalog.models.maxOf { it.downloadBytes })}. " +
+                        "Mobile data is opt-in.",
                     color = palette.muted,
                     style = MeronaType.bodySmall,
                 )

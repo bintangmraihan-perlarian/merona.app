@@ -39,7 +39,14 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 
 - Model: Resolution-robust Large Mask Inpainting with Fourier Convolutions, Samsung AI.
 - Source: https://github.com/advimman/lama
-- ONNX export: https://huggingface.co/Carve/LaMa-ONNX
+- ONNX export: https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting
+- License: Apache-2.0
+
+## LaMa Compact
+
+- Model: weight-quantized LaMa (4-bit and 8-bit weights), derived from the same upstream model.
+- Source: https://github.com/advimman/lama
+- ONNX export: https://huggingface.co/othytenk/lama-int4-int8
 - License: Apache-2.0
 
 ## Models not offered

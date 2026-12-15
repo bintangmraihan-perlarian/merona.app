@@ -45,6 +45,7 @@ data class InpaintModel(
 object ModelCatalog {
     const val MIGAN_ID = "migan"
     const val LAMA_ID = "lama"
+    const val LAMA_COMPACT_ID = "lama-compact"
 
     val models: List<InpaintModel> = listOf(
         InpaintModel(
@@ -73,25 +74,50 @@ object ModelCatalog {
             id = LAMA_ID,
             name = "LaMa",
             summary = "Best fill quality for large areas",
-            description = "Large Mask Inpainting from Samsung AI. It handles wide holes and " +
-                "complex backgrounds better than the smaller models, but the graph is large. " +
-                "The first run takes several seconds while the weights load. Use it on a phone " +
-                "with 6 GB of RAM or more.",
-            downloadUrl = "https://huggingface.co/Carve/LaMa-ONNX/resolve/" +
-                "c3c0c9e468934d62e79c329e35d82dd09ff8c444/lama_fp32.onnx",
-            sha256 = "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
-            downloadBytes = 208_044_816L,
-            downloadFileName = "lama_fp32.onnx",
-            modelFile = "lama_fp32.onnx",
+            description = "Large Mask Inpainting from Samsung AI, exported with fp16-stored " +
+                "weights that run in fp32. It handles wide holes and complex backgrounds better " +
+                "than MI-GAN, with about half the download of the older fixed-size export. The " +
+                "first run takes several seconds while the weights load. Use it on a phone with " +
+                "4 GB of RAM or more.",
+            downloadUrl = "https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting/resolve/" +
+                "5646fb0bbd8887fac005e0bd3be7047f2211f74b/lama_fp16w.onnx",
+            sha256 = "3000bc2ada170e1a4dc5b1926c9a7cefc3bf66892069cbf7e2a2736cb3ccf84a",
+            downloadBytes = 102_527_873L,
+            downloadFileName = "lama_fp16w.onnx",
+            modelFile = "lama_fp16w.onnx",
             runtime = InpaintRuntime.LAMA_512,
             outputScale = 1f,
-            minRamGb = 6,
-            peakMemoryMb = 2048,
-            speed = "5 to 20 seconds",
+            minRamGb = 4,
+            peakMemoryMb = 1024,
+            speed = "4 to 15 seconds",
             bestFor = "Large objects, busy backgrounds",
             license = "Apache-2.0",
-            sourceLabel = "Hugging Face: Carve/LaMa-ONNX",
-            sourceUrl = "https://huggingface.co/Carve/LaMa-ONNX",
+            sourceLabel = "Hugging Face: AUXOUT-TEAM/agit-lama-inpainting",
+            sourceUrl = "https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting",
+        ),
+        InpaintModel(
+            id = LAMA_COMPACT_ID,
+            name = "LaMa Compact",
+            summary = "LaMa fill quality at 37 MB",
+            description = "A quantized LaMa export with 4-bit and 8-bit weight storage. It keeps " +
+                "LaMa's fill quality for wide holes while using a small download and a fixed " +
+                "512 tile. Good for phones with limited storage. For very heavy backgrounds the " +
+                "full LaMa export is still the safer choice.",
+            downloadUrl = "https://huggingface.co/othytenk/lama-int4-int8/resolve/" +
+                "b52ebb642126086fe3da1524a3b1d7629ae4c6a9/lama_int4_int8_r4.onnx",
+            sha256 = "4e3b78a253eb4abf21896811c928ffa91214b916e5d6ced24cecdd7999b4aaa1",
+            downloadBytes = 36_931_151L,
+            downloadFileName = "lama_int4_int8_r4.onnx",
+            modelFile = "lama_int4_int8_r4.onnx",
+            runtime = InpaintRuntime.LAMA_512,
+            outputScale = 1f,
+            minRamGb = 4,
+            peakMemoryMb = 900,
+            speed = "5 to 20 seconds",
+            bestFor = "Large objects, low storage",
+            license = "Apache-2.0",
+            sourceLabel = "Hugging Face: othytenk/lama-int4-int8",
+            sourceUrl = "https://huggingface.co/othytenk/lama-int4-int8",
         ),
     )
 

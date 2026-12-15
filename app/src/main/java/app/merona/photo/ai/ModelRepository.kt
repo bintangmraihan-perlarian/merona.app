@@ -354,6 +354,13 @@ object ModelRepository {
                 if (dir.isDirectory && dir.name !in known) dir.deleteRecursively()
             }
         }
+        ModelCatalog.models.forEach { model ->
+            runCatching {
+                modelDir(model.id).listFiles()?.forEach { file ->
+                    if (file.name != model.modelFile) file.deleteRecursively()
+                }
+            }
+        }
         val installed = ModelCatalog.models.filter { isInstalled(it) }.map { it.id }.toSet()
         var default = prefs.getString(KEY_DEFAULT, null)
         if (default != null && default !in installed) {

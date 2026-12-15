@@ -238,10 +238,17 @@ fun MeronaApp() {
                         thumbVersion = thumbVersion,
                         onDelete = { gone ->
                             val names = gone.map { it.name }.toSet()
+                            val photosDir = File(context.filesDir, "photos").absolutePath + File.separator
                             edited = edited.filterNot { it.name in names }
                             scope.launch {
                                 withContext(Dispatchers.IO) {
                                     writeEdited(context, edited)
+                                    gone.forEach { item ->
+                                        val path = item.uri.path
+                                        if (item.uri.scheme == "file" && path != null && path.startsWith(photosDir)) {
+                                            runCatching { File(path).delete() }
+                                        }
+                                    }
                                     names.forEach { n ->
                                         File(File(context.filesDir, "edits"), "$n.json").delete()
                                         File(File(context.filesDir, "thumbs"), "$n.jpg").delete()
@@ -309,6 +316,7 @@ fun MeronaApp() {
                         onCaptured = { captured ->
                             if (edited.none { it.uri == captured.uri }) {
                                 edited = listOf(captured) + edited
+                                thumbVersion++
                             }
                         },
                     )

@@ -100,11 +100,15 @@ import app.merona.photo.ui.GlassToast
 import app.merona.photo.ui.LiquidGlass
 import app.merona.photo.ui.Preset
 import app.merona.photo.ui.RulerSlider
+import app.merona.photo.ui.neutralParams
+import app.merona.photo.ui.saveEditedThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.merona_core.EditParams
+import uniffi.merona_core.EditSnapshot
+import uniffi.merona_core.editSaveJson
 import uniffi.merona_core.imageCropAspect
 import uniffi.merona_core.imageOpen
 import uniffi.merona_core.imageRender
@@ -844,10 +848,18 @@ private fun CameraScreenContent(
                                     countdown = 0
                                 }
                                 notify("Capturing…")
-                                val filterParams = presets.getOrNull(filterIndex)?.toParams().takeIf { useFilter }
+                                val filterPreset = presets.getOrNull(filterIndex)?.takeIf { useFilter }
+                                val filterParams = filterPreset?.toParams()
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
-                                        captureStill(context, controller, captureRot, aspect, filterParams)
+                                        captureStill(
+                                            context,
+                                            controller,
+                                            captureRot,
+                                            aspect,
+                                            filterParams,
+                                            filterPreset?.name,
+                                        )
                                     }
                                 }
                                 result.onSuccess { photo ->
@@ -1191,13 +1203,17 @@ private fun FilterStrip(presets: List<Preset>, selected: Int, onPick: (Int) -> U
     }
 }
 
-/** Save a full-resolution still cropped to the chosen aspect ratio, and copy to app library for Home. */
+/**
+ * Captures a full-resolution still. The device gallery gets the filtered, aspect-cropped JPEG while
+ * Merona's Home library keeps the untouched full frame plus a sidecar with the filter and crop.
+ */
 private fun captureStill(
     context: Context,
     controller: CameraController,
     displayRotation: Int,
     targetAspect: Float,
     params: EditParams?,
+    presetName: String?,
 ): GalleryPhoto {
     val temp = File(context.cacheDir, "shot-${System.currentTimeMillis()}.jpg")
     val latch = CountDownLatch(1)
@@ -1230,9 +1246,12 @@ private fun captureStill(
         val source = BitmapLoader.decodeFile(temp, maxEdge = 4096)
         val srcAspect = source.width.toFloat() / source.height.toFloat().coerceAtLeast(1f)
         val needsCrop = abs(srcAspect - targetAspect) > 0.03f
+        val filtered = params != null
 
-        if (params == null && !needsCrop) {
-            temp.copyTo(localFile, overwrite = true)
+        // Home keeps the original capture; MediaStore gets the finished look below.
+        temp.copyTo(localFile, overwrite = true)
+
+        if (!filtered && !needsCrop) {
             resolver.openOutputStream(uri)?.use { out ->
                 temp.inputStream().use { it.copyTo(out) }
             } ?: throw IllegalStateException("Could not open output stream")
@@ -1256,10 +1275,35 @@ private fun captureStill(
                     copyPixelsFromBuffer(ByteBuffer.wrap(out))
                 }
             }
-            localFile.outputStream().use { finalBmp.compress(Bitmap.CompressFormat.JPEG, 98, it) }
             resolver.openOutputStream(uri)?.use {
                 finalBmp.compress(Bitmap.CompressFormat.JPEG, 98, it)
             } ?: throw IllegalStateException("Could not open output stream")
+            saveEditedThumbnail(context, name, finalBmp)
+
+            val crop = if (needsCrop) {
+                if (srcAspect > targetAspect) {
+                    val w = targetAspect / srcAspect
+                    floatArrayOf((1f - w) / 2f, 0f, w, 1f)
+                } else {
+                    val h = srcAspect / targetAspect
+                    floatArrayOf(0f, (1f - h) / 2f, 1f, h)
+                }
+            } else {
+                floatArrayOf(0f, 0f, 1f, 1f)
+            }
+            val snap = EditSnapshot(
+                presetName = presetName ?: "Original",
+                params = params ?: neutralParams(),
+                cropX = crop[0],
+                cropY = crop[1],
+                cropWidth = crop[2],
+                cropHeight = crop[3],
+                cropAngle = 0f,
+                cropFlipH = false,
+                cropFlipV = false,
+            )
+            val editsDir = File(context.filesDir, "edits").apply { mkdirs() }
+            File(editsDir, "$name.json").writeText(editSaveJson(snap))
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

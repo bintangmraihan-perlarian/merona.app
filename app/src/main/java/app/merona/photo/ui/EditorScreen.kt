@@ -390,6 +390,15 @@ private fun EditorScreenContent(
             val (sidecar, ops) = sidecarAndOps
             removalOps = ops
             loaded = l
+            if (!sidecarLoaded) {
+                val loadedParams = sidecar?.params ?: params
+                if (ops.isNotEmpty()) {
+                    history = ops.indices
+                        .map { index -> HistoryEntry(loadedParams, ops.take(index)) }
+                        .takeLast(40)
+                    redoStack = emptyList()
+                }
+            }
             if (sidecar != null && !sidecarLoaded) {
                 params = sidecar.params
                 currentName = sidecar.presetName.ifEmpty { "Original" }
@@ -993,14 +1002,19 @@ private fun EditorScreenContent(
                 GlassIconButton(
                     icon = Icons.AutoMirrored.Rounded.Undo,
                     contentDescription = "Undo",
-                    enabled = history.isNotEmpty() && !removing && candidate == null,
+                    enabled = (history.isNotEmpty() || candidate != null) && !removing,
                 ) {
-                    history.lastOrNull()?.let { prev ->
-                        redoStack = (redoStack + HistoryEntry(params, removalOps)).takeLast(40)
-                        params = prev.params
-                        setRemovalList(prev.removals)
-                        clearRemovalDraft()
-                        history = history.dropLast(1)
+                    if (candidate != null) {
+                        candidate = null
+                        brushPreview = false
+                    } else {
+                        history.lastOrNull()?.let { prev ->
+                            redoStack = (redoStack + HistoryEntry(params, removalOps)).takeLast(40)
+                            params = prev.params
+                            setRemovalList(prev.removals)
+                            clearRemovalDraft()
+                            history = history.dropLast(1)
+                        }
                     }
                 }
                 GlassIconButton(

@@ -8,20 +8,26 @@ in Settings, picks it as the default, then paints over an object in the editor.
 | model | download | RAM | speed | best for | license |
 |---|---:|---:|---|---|---|
 | MI-GAN | 28 MB | 4 GB+ | 1 to 3 s | Small objects, streets, landscapes | MIT |
-| LaMa | 208 MB | 6 GB+ | 5 to 20 s | Large objects, busy backgrounds | Apache-2.0 |
+| LaMa | 103 MB | 4 GB+ | 4 to 15 s | Large objects, busy backgrounds | Apache-2.0 |
+| LaMa Compact | 37 MB | 4 GB+ | 5 to 20 s | Large objects, low storage | Apache-2.0 |
 
 The memory figures are total device RAM, not free RAM. The first run is slower because ONNX
-Runtime loads the graph. LaMa is the heaviest and can fail on a 6 GB phone under memory pressure;
-the app reports that instead of crashing.
+Runtime loads the graph. Both LaMa exports are heavier than MI-GAN; LaMa Compact trades a little
+quality for a 37 MB download, and the full LaMa export is the safer choice for very heavy
+backgrounds. If a model runs out of memory, the app reports that instead of crashing.
 
 Sources:
 
 - MI-GAN: `CardAnvilModels/MI-GAN-ONNX` on Hugging Face, an ONNX pipeline export of the Picsart
   MI-GAN model.
-- LaMa: `Carve/LaMa-ONNX` on Hugging Face, a 512x512 export of big-lama.
+- LaMa: `AUXOUT-TEAM/agit-lama-inpainting` on Hugging Face, a dynamic export of big-lama with
+  fp16-stored weights cast to fp32 at load.
+- LaMa Compact: `othytenk/lama-int4-int8` on Hugging Face, a weight-quantized LaMa export with
+  4-bit and 8-bit storage.
 
-AOT-GAN was removed in 0.9.1. Its public export was trained on CelebAHQ and filled general photos
-with black-and-white face artifacts. Any leftover AOT-GAN folder is deleted on first launch.
+The older 208 MB fixed-size LaMa export was replaced in 0.9.2; leftover model files are removed on
+first launch. AOT-GAN stays removed because its CelebAHQ checkpoint is face-only and produced
+unusable fills on general photos.
 
 Each download is pinned to a file and a SHA-256 digest. The model manager verifies the digest
 before installing. A damaged download is deleted and can be retried.
@@ -52,8 +58,9 @@ Deleting a model removes its directory. It does not touch the photos or the edit
 5. Keep commits the result. Run again repeats the same model and may return the same fill.
    Cancel returns to the mask.
 
-The undo button covers removals as well as normal edits. A removal is one history entry. Redo
-restores it.
+The undo button cancels a removal candidate, reverts accepted removals, and also reverts persisted
+removals when a photo is reopened in the session. A removal is one history entry. Redo restores
+it.
 
 ## Persistence and export
 
@@ -73,4 +80,5 @@ softer than the surrounding photo.
 - Masks are not saved after Keep. Only the accepted patch is stored.
 - ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not offered. They need desktop-class
   GPUs and multi-gigabyte weights, so they cannot run on a phone in a reasonable time or memory
-  budget.
+  budget. Face-only, manga-only, and low-quality quantized ONNX exports were also evaluated and
+  rejected.

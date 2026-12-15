@@ -77,8 +77,9 @@ Object removal is a separate path from the colour pipeline:
 3. The crop is resized to the model input, usually 512x512. ONNX Runtime runs the downloaded
    graph. MI-GAN takes uint8 RGB and a uint8 mask; LaMa takes float RGB in 0..1 and a float mask.
    Both use 1 or 255 for the hole.
-4. The model output is resized back, given a feathered alpha from the painted mask, and blended
-   into the linear working image by `image_apply_patch` in `merona-core`.
+4. The NCHW model output is read plane by plane (R, G, B), resized back, given a feathered alpha
+   from the painted mask, and blended into the linear working image by `image_apply_patch` in
+   `merona-core`.
 5. Keep stores the patch and adds an undo entry. Run again repeats the same model. Cancel drops
    the candidate but keeps the mask for adjustment.
 
@@ -111,7 +112,8 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 - Preview max edge: 2560 px; export: full resolution.
 - One GPU pass; local operators use a fixed number of taps (up to 16 for the largest blur).
 - The camera uses a separate GLES 3.0 path with a baked 3D LUT for 60 fps live preview, produced by
-  the same core engine.
+  the same core engine. A capture writes the filtered, aspect-cropped JPEG to MediaStore and the
+  untouched full frame to app storage with a sidecar holding the preset and crop.
 
 ## Layout
 

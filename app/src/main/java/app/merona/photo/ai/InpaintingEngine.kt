@@ -210,11 +210,14 @@ object InpaintingEngine {
                     val output = result.get(0) as OnnxTensor
                     val buffer: ByteBuffer = output.getByteBuffer()
                     buffer.rewind()
+                    // The graph returns NCHW: one full R plane, then G, then B.
+                    val planes = ByteArray(count * 3)
+                    buffer.get(planes)
                     val out = IntArray(count)
                     for (i in 0 until count) {
-                        val r = (buffer.get().toInt() and 0xff)
-                        val g = (buffer.get().toInt() and 0xff)
-                        val b = (buffer.get().toInt() and 0xff)
+                        val r = planes[i].toInt() and 0xff
+                        val g = planes[count + i].toInt() and 0xff
+                        val b = planes[count * 2 + i].toInt() and 0xff
                         out[i] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
                     }
                     return Bitmap.createBitmap(out, TILE, TILE, Config.ARGB_8888)
@@ -264,11 +267,14 @@ object InpaintingEngine {
                     val output = result.get(0) as OnnxTensor
                     val buffer: FloatBuffer = output.getFloatBuffer()
                     buffer.rewind()
+                    // The graph returns NCHW: one full R plane, then G, then B.
+                    val planes = FloatArray(count * 3)
+                    buffer.get(planes)
                     val out = IntArray(count)
                     for (i in 0 until count) {
-                        val r = (buffer.get() * outputScale).coerceIn(0f, 255f).toInt()
-                        val g = (buffer.get() * outputScale).coerceIn(0f, 255f).toInt()
-                        val b = (buffer.get() * outputScale).coerceIn(0f, 255f).toInt()
+                        val r = (planes[i] * outputScale).coerceIn(0f, 255f).toInt()
+                        val g = (planes[count + i] * outputScale).coerceIn(0f, 255f).toInt()
+                        val b = (planes[count * 2 + i] * outputScale).coerceIn(0f, 255f).toInt()
                         out[i] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
                     }
                     return Bitmap.createBitmap(out, TILE, TILE, Config.ARGB_8888)

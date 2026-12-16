@@ -41,7 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,9 @@ import app.merona.photo.ai.InpaintModel
 import app.merona.photo.ai.RegionStroke
 import app.merona.photo.ai.SkyState
 import app.merona.photo.ai.formatBytes
+
+/** Notifies the editor that an AI slider is being dragged so it can use a fast live preview. */
+val LocalSliderDragging = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 private val DepthCards = listOf(
     "none" to "None",
@@ -335,6 +340,7 @@ private fun AiSlider(
     display: (Float) -> String = { "${(it * 100).toInt()}%" },
     onChange: (Float) -> Unit,
 ) {
+    val onDrag by rememberUpdatedState(LocalSliderDragging.current)
     RulerSlider(
         label = label,
         value = value,
@@ -342,6 +348,7 @@ private fun AiSlider(
         defaultValue = defaultValue,
         display = display,
         onChange = onChange,
+        onDragging = { onDrag(it) },
     )
 }
 
@@ -448,6 +455,9 @@ fun DepthStudioPanel(
                         }
                         AiSlider("Focus plane (far to near)", state.focusDepth, 0f..1f, 0.65f) {
                             onChange(state.copy(focusEnabled = true, enabled = true, focusDepth = it))
+                        }
+                        AiSlider("Background blur (subject protected)", state.backgroundBlur, 0f..1f, 0f) {
+                            onChange(state.copy(backgroundBlur = it))
                         }
                         ToggleLine("Keep everyone sharp", state.keepEveryoneSharp) {
                             onChange(state.copy(keepEveryoneSharp = it))

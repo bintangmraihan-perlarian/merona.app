@@ -103,6 +103,7 @@ fun RegionsWorkspacePanel(
     onChange: (EditRegion) -> Unit,
     onBrushMode: (String) -> Unit,
     onBrushSize: (Float) -> Unit,
+    onBrushSizeDragging: (Boolean) -> Unit,
     onMatteVisible: (Boolean) -> Unit,
     onGenerateAuto: (String) -> Unit,
     onCutout: () -> Unit,
@@ -156,13 +157,16 @@ fun RegionsWorkspacePanel(
                 RAction("+ Add", onClick = onAdd)
             }
             if (region != null) {
-                Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 5.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     RAction("Mask", primary = mode == "mask") { onMode("mask") }
                     RAction("Adjust", primary = mode == "adjust") { onMode("adjust") }
                     RAction("Earlier", enabled = selectedIndex > 0) { onMove(-1) }
                     RAction("Later", enabled = selectedIndex in 0 until regions.lastIndex) { onMove(1) }
                     RAction("Duplicate", onClick = onDuplicate)
-                    RAction("Delete", onClick = onDelete)
+                    RAction("Delete", destructive = true, onClick = onDelete)
                 }
                 if (mode == "mask") {
                     Spacer(Modifier.height(5.dp))
@@ -220,7 +224,12 @@ fun RegionsWorkspacePanel(
                     }
                     Spacer(Modifier.height(4.dp))
                     RScrollPills(listOf("off" to "Off", "add" to "Brush add", "subtract" to "Brush erase"), brushMode, onBrushMode)
-                    RSlider("Brush size", brushSize, 0.01f..0.25f, 0.06f, { "${(it * 1000).roundToInt() / 10f}%" }) { onBrushSize(it) }
+                    RSlider(
+                        "Brush size", brushSize, 0.01f..0.25f, 0.06f,
+                        { "${(it * 1000).roundToInt() / 10f}%" },
+                        notifyEditor = false,
+                        onDragging = onBrushSizeDragging,
+                    ) { onBrushSize(it) }
                     RSlider("Mask strength", region.opacity, 0f..1f, 1f) {
                         onChange(region.copy(opacity = it))
                     }
@@ -339,22 +348,49 @@ private fun LocalAdjustControls(tab: String, e: LocalEdit, onChange: (LocalEdit)
 }
 
 @Composable
-private fun RSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, def: Float, display: (Float) -> String = { "%+.0f".format(it * 100) }, onChange: (Float) -> Unit) {
-    RulerSlider(label = label, value = value, range = range, defaultValue = def, display = display, onChange = onChange)
+private fun RSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    def: Float,
+    display: (Float) -> String = { "%+.0f".format(it * 100) },
+    notifyEditor: Boolean = true,
+    onDragging: (Boolean) -> Unit = {},
+    onChange: (Float) -> Unit,
+) {
+    val sharedDrag by rememberUpdatedState(LocalSliderDragging.current)
+    RulerSlider(
+        label = label, value = value, range = range, defaultValue = def,
+        display = display, onChange = onChange,
+        onDragging = { if (notifyEditor) sharedDrag(it); onDragging(it) },
+    )
 }
 
 @Composable
-private fun RAction(label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+private fun RAction(
+    label: String,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
     val palette = MeronaColors
     Text(
         label,
-        color = if (!enabled) palette.subtle else if (primary) palette.onAccent else palette.text,
+        color = when {
+            !enabled -> palette.subtle
+            primary -> palette.onAccent
+            destructive -> Color(0xFFFF6B6B)
+            else -> palette.text
+        },
         style = MeronaType.label,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .clip(CircleShape)
             .background(if (primary) palette.accent else palette.surfaceRaised)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
     )
 }
 
@@ -398,6 +434,7 @@ fun RegionMaskOverlay(
     matteVisible: Boolean,
     brushMode: String,
     brushSize: Float,
+    showBrushCursor: Boolean,
     maskVersion: Int,
     fittedW: Dp,
     fittedH: Dp,
@@ -413,6 +450,8 @@ fun RegionMaskOverlay(
     val drawW = with(density) { fittedW.toPx() }
     val drawH = with(density) { fittedH.toPx() }
     var overlay by remember { mutableStateOf<ImageBitmap?>(null) }
+    var activeStroke by remember { mutableStateOf<RegionStroke?>(null) }
+    var pendingCommit by remember { mutableStateOf(false) }
     val currentRegion by rememberUpdatedState(region)
     val currentBrush by rememberUpdatedState(brushMode)
     val currentBrushSize by rememberUpdatedState(brushSize)
@@ -443,6 +482,10 @@ fun RegionMaskOverlay(
             Bitmap.createBitmap(out, mw, mh, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
         overlay = next
+        if (pendingCommit) {
+            pendingCommit = false
+            activeStroke = null
+        }
     }
 
     Canvas(
@@ -480,6 +523,7 @@ fun RegionMaskOverlay(
                     when {
                         mode != "off" -> {
                             stroke = RegionStroke(listOf(downPt.first to downPt.second), currentBrushSize, mode == "add")
+                            activeStroke = stroke
                             drawing = true
                         }
                         r0.mask.source == "linear" || r0.mask.source == "radial" -> {
@@ -501,7 +545,7 @@ fun RegionMaskOverlay(
                     val pressed = event.changes.count { it.pressed }
                     if (pressed == 0) break
                     if (pressed >= 2) {
-                        if (drawing) { drawing = false; stroke = null }
+                        if (drawing) { drawing = false; stroke = null; activeStroke = null }
                         if (originalMask != null && r0 != null) {
                             currentOnChange(r0.copy(mask = originalMask!!)); originalMask = null
                         }
@@ -518,6 +562,7 @@ fun RegionMaskOverlay(
                         if (drawing && stroke != null) {
                             if (hypot(pt.first - stroke!!.points.last().first, pt.second - stroke!!.points.last().second) > 0.002f) {
                                 stroke = stroke!!.copy(points = stroke!!.points + (pt.first to pt.second))
+                                activeStroke = stroke
                             }
                         } else if (gradientStart != null && r0 != null) {
                             currentOnChange(r0.copy(mask = r0.mask.copy(gradX2 = pt.first, gradY2 = pt.second)))
@@ -527,6 +572,8 @@ fun RegionMaskOverlay(
                 }
                 val r = currentRegion
                 if (drawing && stroke != null && r != null && stroke!!.points.isNotEmpty()) {
+                    activeStroke = stroke
+                    pendingCommit = true
                     currentOnChange(r.copy(mask = r.mask.copy(strokes = r.mask.strokes + stroke!!)))
                 }
             }
@@ -540,6 +587,23 @@ fun RegionMaskOverlay(
             if (matteVisible && overlay != null) {
                 drawImage(overlay!!, dstOffset = IntOffset(imageLeft.roundToInt(), imageTop.roundToInt()), dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()))
             }
+            val liveStroke = activeStroke
+            if (liveStroke != null && r != null) {
+                val liveColor = RColor(r.color).copy(alpha = max(0.32f, r.overlayAlpha))
+                val radius = liveStroke.radius * min(drawW, drawH)
+                if (liveStroke.points.size == 1) {
+                    val pt = liveStroke.points.first()
+                    drawCircle(liveColor, radius, Offset(imageLeft + pt.first * drawW, imageTop + pt.second * drawH))
+                } else {
+                    val path = Path()
+                    liveStroke.points.forEachIndexed { idx, pt ->
+                        val x = imageLeft + pt.first * drawW
+                        val y = imageTop + pt.second * drawH
+                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, liveColor, style = Stroke(radius * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
             if (r != null && (r.mask.source == "linear" || r.mask.source == "radial")) {
                 val x1 = imageLeft + r.mask.gradX1 * drawW; val y1 = imageTop + r.mask.gradY1 * drawH
                 val x2 = imageLeft + r.mask.gradX2 * drawW; val y2 = imageTop + r.mask.gradY2 * drawH
@@ -549,7 +613,7 @@ fun RegionMaskOverlay(
                 drawCircle(Color.White, 8.dp.toPx(), Offset(x2, y2), style = Stroke(2.dp.toPx()))
             }
         }
-        if (brushMode != "off") {
+        if (showBrushCursor && brushMode != "off") {
             val rr = brushSize * min(drawW, drawH) * zoom
             val c = Offset(center.x + panX, center.y + panY)
             drawCircle(Color.Black.copy(alpha = 0.55f), rr, c, style = Stroke(4.dp.toPx()))

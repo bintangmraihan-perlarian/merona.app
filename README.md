@@ -8,7 +8,7 @@ import.
   <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust%20%2B%20wgpu-000000?logo=rust&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.4-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.5-blue">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -51,13 +51,17 @@ import.
   size on the image and in source pixels. Accepted removals survive a restart and stay undoable
   in the editing session, including after reopening the photo. They are blended into
   full-resolution exports. The model weights are downloaded on demand, not bundled.
-- AI studio: Depth Studio with depth blur, bokeh, focus pin, and lighting cards; Regions selective
-  editing with multiple masks and local Light, Curve, Colour, Grading, Blur, Effects, and Detail
-  controls; Detail Boost and Detail 2x; Clean Detail low-light recovery; Grade Assist suggestions;
-  Sky Grade with photographic Merona Skies swap. All steps are non-destructive and apply on export.
+- AI studio: Depth Studio with depth blur, bokeh, focus pin, background blur, and lighting cards;
+  Regions selective editing with multiple masks and local Light, Curve, Colour, Grading, Blur,
+  Effects, and Detail controls; Detail Boost and Detail 2x; Clean Detail low-light recovery;
+  Grade Assist suggestions; Sky Grade with photographic Merona Skies swap. All steps are
+  non-destructive and apply on export.
 - Regions works without a model download. Manual brush, linear and radial gradients, colour-range
   and luminance-range masks, invert, feather, matte colour and opacity, and cutout are available
-  immediately. Auto Person, Auto Object, and Sky masks reuse the optional model packs.
+  immediately. Auto Person, Auto Object, and Sky masks reuse the optional model packs. Multiple
+  regions can carry separate local Light, Curve, Colour, Grading, Blur, Effects, and Detail edits.
+- Sky Swap in 0.9.5 projects downloadable HDR sky plates onto a spherical sky field, so zoom, pan,
+  and rotation keep real cloud perspective instead of clamping into vertical colour streaks.
 
 ## Object removal models
 
@@ -181,7 +185,7 @@ More detail: [architecture](docs/ARCHITECTURE.md), [AI features](docs/AI_FEATURE
 
 ## Status
 
-Current release: 0.9.4 (versionCode 63). The app is not on a store yet. Signed APKs are built
+Current release: 0.9.5 (versionCode 64). The app is not on a store yet. Signed APKs are built
 locally. Known gaps:
 
 - Regions supports ordered mask-based selective edits with local Light, Curve, Colour, Grading,

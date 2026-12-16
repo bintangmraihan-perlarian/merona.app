@@ -1,6 +1,6 @@
 # AI studio features
 
-Merona 0.9.4 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
+Merona 0.9.5 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
 one-time model pack download. Models are never bundled in the APK. The source, size, RAM estimate,
 and licence for each pack are shown in Settings and in the model manager.
 
@@ -26,12 +26,15 @@ SHA-256 before installation. Feature packs are stored under
 Depth Studio uses the cached portrait or object matte and depth map. Open it from AI, then use the
 Focus, Light, and Depth tabs.
 
-- **Focus**: Drift depth blur with Amount, Blur, Depth of field, Bokeh glow, Focus plane, and Keep
-  everyone sharp. Tap the photo to move the focus pin. Focus is based on relative nearness, not
-  fake f-stops.
+- **Focus**: Drift depth blur with Amount, Blur, Depth of field, Bokeh glow, Focus plane, and
+  Background blur (subject protected). Tap the photo to move the focus pin. Focus is based on
+  relative nearness, not fake f-stops. Keeping the subject sharp also adds a protected background
+  blur, covering depth-map misses such as water and distant walls. Slider drags use a fast live
+  preview and settle to full preview resolution on release.
 - **Light**: None, Atelier, Rim, Beam, Daybreak, and Torch cards with Amount, Light X/Y, Power,
   Softness, Warmth, Background light, Background warmth, and card-specific Fill, Rim width, Spot
-  size, Falloff, Brightness, and Air controls. Graphite adds a monochrome finish over any card.
+  size, Falloff, Brightness, and Air controls. Rim is limited to a soft edge band rather than
+  flooding the subject. Graphite adds a monochrome finish over any card.
 - **Depth**: Show depth map, Show matte, Analyze or Refresh maps, Save depth PNG, and Refine
   subject brush with Add and Subtract modes.
 
@@ -53,8 +56,9 @@ Global Edit remains the base edit for the whole image; local controls are neutra
 apply only through the selected region mask. Overlapping regions apply in list order.
 
 The matte overlay is on by default while masking and hides automatically in the Adjust tab. Its
-colour and display opacity are per region and never affect export. One finger paints or drags a
-gradient handle; two fingers zoom and pan, cancelling an in-progress brush stroke. Masks are
+colour and display opacity are per region and never affect export. One finger paints a live
+stroke or drags a gradient handle; the brush size ring appears only while resizing; two fingers
+zoom and pan, cancelling an in-progress brush stroke. Masks are
 stored as editable strokes and settings in `filesDir/regions/<photo>.json`; cached automatic masks
 are disposable. Save cutout PNG exports the selected region mask.
 
@@ -105,10 +109,12 @@ sky is found the tool says so. Sky-only controls adjust Exposure, Highlights, De
 Contrast, Saturation, and Temperature without touching the subject.
 
 Sky Swap uses the downloadable Merona Skies pack: photographic CC0 HDR captures (Clear Day,
-Golden Hour, Dusk, Storm, Night), tone mapped on the phone. Scale, Position X/Y, Rotation, Blend,
-and Match scene light place and match the plate. The renderer samples the real sky texture, then
-blends behind the detected mask. Complex reflections, fine branches, and water may need mask
-refinement. Swapping is a composite, not generative sky synthesis.
+Golden Hour, Dusk, Storm, Night), tone mapped on the phone. The plate is sampled through a
+perspective spherical sky projection, so Scale, Position X/Y, and Rotation keep the clouds'
+photographed perspective at every setting and wrap cleanly across the sky. Match scene light
+balances exposure against the detected sky. The renderer then blends behind the detected mask.
+Complex reflections, fine branches, and water may need mask refinement. Swapping is a composite,
+not generative sky synthesis.
 
 ## Sidecars, undo, and export
 

@@ -95,7 +95,7 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 
 ## AI studio
 
-0.9.4 adds feature packs, a non-destructive AI stack, and region-based selective editing on top of
+0.9.5 adds feature packs, a non-destructive AI stack, and region-based selective editing on top of
 the colour pipeline:
 
 - **Model packs**: `AiPackCatalog` defines grouped packs and per-file pins;
@@ -110,7 +110,8 @@ the colour pipeline:
   are saved in `filesDir/ai-edits/<photo>.json`. Export re-renders from the original at full
   resolution; no baked AI pixels are stored in the sidecar.
 - **Compositor**: `AiEffects` applies Clean Detail, Sky Grade or Sky Swap, Depth Studio focus and
-  lighting, then Detail Boost or Detail 2x. Preview and export share the path; export uses
+  lighting, then Detail Boost or Detail 2x. Sky plates are projected onto a spherical sky field;
+  slider drags use a small live preview and settle to full preview resolution on release. Preview and export share the path; export uses
   background workers and maps. Map and blur work is done on reduced-resolution fields, while
   focus pins and brush strokes remain in normalized coordinates.
 - **Undo and export**: AI state participates in history alongside colour params and removals.

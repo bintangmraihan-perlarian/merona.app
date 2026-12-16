@@ -25,7 +25,7 @@ object SkyPlates {
     fun load(context: Context, preset: String): Bitmap? {
         val name = fileFor(preset) ?: return null
         val src = AiEffects.modelFile(AiPackCatalog.SKIES_ID, name) ?: return null
-        val cache = File(context.cacheDir, "sky-plate-$preset.jpg")
+        val cache = File(context.cacheDir, "sky-plate-v2-$preset.jpg")
         if (cache.isFile && cache.lastModified() >= src.lastModified()) {
             BitmapFactory.decodeFile(cache.absolutePath)?.let { return it }
         }
@@ -112,7 +112,7 @@ object SkyPlates {
             }
         }
         val logAvg = exp(logSum / max(1, count)).toFloat()
-        val exposure = (0.22f / max(0.0001f, logAvg)).coerceIn(0.02f, 32f)
+        val exposure = (0.16f / max(0.0001f, logAvg)).coerceIn(0.02f, 32f)
         val px = IntArray(count)
         for (p in 0 until count) {
             val e = (rgbe[p * 4 + 3].toInt() and 0xff) - 128

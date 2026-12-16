@@ -29,6 +29,7 @@ data class DepthStudioState(
     val depthOfField: Float = 0.35f,
     val blur: Float = 0.55f,
     val bokehGlow: Float = 0.35f,
+    val backgroundBlur: Float = 0f,
     val keepEveryoneSharp: Boolean = true,
     val lightCard: String = "none",
     val graphite: Boolean = false,
@@ -47,7 +48,7 @@ data class DepthStudioState(
     val dayBrightness: Float = 0.55f,
     val dayAir: Float = 0.5f,
 ) {
-    val isActive: Boolean get() = focusEnabled || lightCard != "none" || graphite
+    val isActive: Boolean get() = focusEnabled || backgroundBlur > 0.001f || lightCard != "none" || graphite
 }
 
 data class DetailState(
@@ -203,6 +204,7 @@ object AiStore {
             put("depthOfField", e.depth.depthOfField.toDouble())
             put("blur", e.depth.blur.toDouble())
             put("bokehGlow", e.depth.bokehGlow.toDouble())
+            put("backgroundBlur", e.depth.backgroundBlur.toDouble())
             put("keepEveryoneSharp", e.depth.keepEveryoneSharp)
             put("lightCard", e.depth.lightCard)
             put("graphite", e.depth.graphite)
@@ -301,6 +303,7 @@ object AiStore {
                 depthOfField = d.optDouble("depthOfField", 0.35).toFloat(),
                 blur = d.optDouble("blur", 0.55).toFloat(),
                 bokehGlow = d.optDouble("bokehGlow", 0.35).toFloat(),
+                backgroundBlur = d.optDouble("backgroundBlur", 0.0).toFloat(),
                 keepEveryoneSharp = d.optBoolean("keepEveryoneSharp", true),
                 lightCard = d.optString("lightCard", "none"),
                 graphite = d.optBoolean("graphite", false),

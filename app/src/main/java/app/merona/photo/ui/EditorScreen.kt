@@ -82,6 +82,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -142,6 +144,7 @@ import app.merona.photo.ai.RemovalStore
 import app.merona.photo.ai.SkyState
 import app.merona.photo.ai.VisionEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -333,6 +336,8 @@ private fun EditorScreenContent(
     var regionAdjustTab by remember { mutableStateOf("Light") }
     var regionBrushMode by remember { mutableStateOf("off") }
     var regionBrushSize by remember { mutableFloatStateOf(0.06f) }
+    var regionBrushPreview by remember { mutableStateOf(false) }
+    var aiSliderDragging by remember { mutableStateOf(false) }
     var regionMatteVisible by remember { mutableStateOf(true) }
     var regionAnalyzing by remember { mutableStateOf(false) }
     var regionPreview by remember { mutableStateOf<Bitmap?>(null) }
@@ -637,37 +642,57 @@ private fun EditorScreenContent(
             .onFailure { notify("Render failed: ${it.message}", error = true) }
     }
 
-    // Apply the non-destructive AI stack to the preview.
-    LaunchedEffect(preview, aiEdits, aiMapsVersion, aiPhotoName) {
-        val base = preview ?: return@LaunchedEffect
-        if (!aiEdits.isActive) {
-            aiPreview = null
-            return@LaunchedEffect
+    // Apply the non-destructive AI stack to the preview. A conflated render loop keeps
+    // the latest slider value without cancelling every in-flight frame; while dragging it
+    // uses a reduced working copy so depth lighting and sky adjustments stay live.
+    LaunchedEffect(preview, aiMapsVersion, aiPhotoName) {
+        val source = preview ?: return@LaunchedEffect
+        snapshotFlow { aiEdits to aiSliderDragging }.conflate().collect { (edits, dragging) ->
+            if (!edits.isActive) {
+                aiPreview = null
+                return@collect
+            }
+            val long = maxOf(source.width, source.height)
+            val base = if (dragging && long > 240) {
+                val scale = 240f / long
+                Bitmap.createScaledBitmap(source, (source.width * scale).roundToInt().coerceAtLeast(1), (source.height * scale).roundToInt().coerceAtLeast(1), true)
+            } else source
+            val result = withContext(Dispatchers.Default) {
+                runCatching { AiEffects.apply(context, aiPhotoName, base, edits, forExport = false) }.getOrNull()
+            }
+            if (base !== source) base.recycle()
+            aiPreview = result
         }
-        val result = withContext(Dispatchers.Default) {
-            runCatching { AiEffects.apply(context, aiPhotoName, base, aiEdits, forExport = false) }.getOrNull()
-        }
-        aiPreview = result
     }
 
-    // Regions are applied after global edits and AI, in list order.
-    LaunchedEffect(preview, aiPreview, regions, aiPhotoName, aiMapsVersion) {
-        val base = aiPreview ?: preview ?: return@LaunchedEffect
-        if (regions.none { it.visible && it.edit.isActive && it.opacity > 0.001f }) {
-            regionPreview = null
-            return@LaunchedEffect
-        }
-        val result = withContext(Dispatchers.Default) {
-            runCatching { RegionEffects.apply(context, aiPhotoName, base, regions) }.getOrNull()
-        }
-        regionPreview = if (result != null && result !== base) result else null
+    // Regions are applied after global edits and AI, in list order. This loop is also
+    // conflated so a fast drag can never starve the live preview.
+    LaunchedEffect(preview, aiPhotoName, aiMapsVersion) {
+        snapshotFlow { Triple(aiPreview ?: preview, regions, aiSliderDragging) }
+            .conflate()
+            .collect { (source, regionList, dragging) ->
+                if (source == null || regionList.none { it.visible && it.edit.isActive && it.opacity > 0.001f }) {
+                    regionPreview = null
+                    return@collect
+                }
+                val long = maxOf(source.width, source.height)
+                val base = if (dragging && long > 240) {
+                    val scale = 240f / long
+                    Bitmap.createScaledBitmap(source, (source.width * scale).roundToInt().coerceAtLeast(1), (source.height * scale).roundToInt().coerceAtLeast(1), true)
+                } else source
+                val result = withContext(Dispatchers.Default) {
+                    runCatching { RegionEffects.apply(context, aiPhotoName, base, regionList) }.getOrNull()
+                }
+                if (base !== source) base.recycle()
+                regionPreview = if (result != null && result !== source) result else null
+            }
     }
 
     // Save edited preview thumbnail to disk (debounced) so Home shows the latest edited look.
     LaunchedEffect(preview, aiPreview, regionPreview, dragging, tool, analyzingAi, regionAnalyzing) {
         val bmp = regionPreview ?: aiPreview ?: preview ?: return@LaunchedEffect
         val name = photo?.name ?: return@LaunchedEffect
-        if (dragging || analyzingAi || regionAnalyzing || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
+        if (dragging || aiSliderDragging || analyzingAi || regionAnalyzing || tool == Tool.Crop || tool == Tool.RemoveObject) return@LaunchedEffect
         delay(350)
         withContext(Dispatchers.IO) {
             runCatching {
@@ -731,6 +756,8 @@ private fun EditorScreenContent(
         aiMatteVisible = false
         aiBrushMode = "off"
         aiActiveStroke = null
+        aiSliderDragging = false
+        regionBrushPreview = false
         gradePreviewParams = null
     }
 
@@ -881,6 +908,7 @@ private fun EditorScreenContent(
         tool = Tool.Regions
         regionMode = "mask"
         regionMatteVisible = true
+        regionBrushPreview = false
         if (regions.isEmpty()) {
             val fresh = RegionStore.newRegion(1)
             regions = listOf(fresh)
@@ -1480,6 +1508,7 @@ private fun EditorScreenContent(
                                             matteVisible = regionMatteVisible,
                                             brushMode = if (regionMode == "mask") regionBrushMode else "off",
                                             brushSize = regionBrushSize,
+                                            showBrushCursor = regionBrushPreview && regionMode == "mask" && regionBrushMode != "off",
                                             maskVersion = aiMapsVersion,
                                             fittedW = fittedW,
                                             fittedH = fittedH,
@@ -1934,7 +1963,10 @@ private fun EditorScreenContent(
                     onManageModels = onOpenModelSettings,
                 )
 
-                Tool.DepthStudio -> DepthStudioPanel(
+                Tool.DepthStudio -> CompositionLocalProvider(
+                    LocalSliderDragging provides { aiSliderDragging = it },
+                ) {
+                  DepthStudioPanel(
                     state = aiEdits.depth,
                     mapsReady = aiMapsReady,
                     analyzing = analyzingAi,
@@ -1966,10 +1998,12 @@ private fun EditorScreenContent(
                     },
                     onManageModels = onOpenModelSettings,
                     onBack = { resetAiView(); tool = Tool.Ai },
-                )
+                  )
+                }
 
                 Tool.Regions -> {
                     val selectedRegion = regions.firstOrNull { it.id == selectedRegionId } ?: regions.firstOrNull()
+                    CompositionLocalProvider(LocalSliderDragging provides { aiSliderDragging = it }) {
                     RegionsWorkspacePanel(
                         regions = regions,
                         selectedId = selectedRegion?.id,
@@ -2031,6 +2065,7 @@ private fun EditorScreenContent(
                         },
                         onBrushMode = { regionBrushMode = it },
                         onBrushSize = { regionBrushSize = it },
+                        onBrushSizeDragging = { regionBrushPreview = it },
                         onMatteVisible = { regionMatteVisible = it },
                         onGenerateAuto = { source ->
                             selectedRegion?.let { generateRegionAuto(it.id, source) }
@@ -2062,8 +2097,9 @@ private fun EditorScreenContent(
                                 pushRegions(regions.map { if (it.id == selectedRegion.id) it.copy(edit = clip) else it }, force = true)
                             }
                         },
-                        onBack = { resetAiView(); tool = Tool.None; zoom = 1f; panX = 0f; panY = 0f },
+                        onBack = { resetAiView(); tool = Tool.None; zoom = 1f; panX = 0f; panY = 0f; regionBrushPreview = false },
                     )
+                    }
                 }
 
                 Tool.Detail -> DetailPanel(
@@ -2076,7 +2112,10 @@ private fun EditorScreenContent(
                     onBack = { resetAiView(); tool = Tool.Ai },
                 )
 
-                Tool.CleanDetail -> CleanDetailPanel(
+                Tool.CleanDetail -> CompositionLocalProvider(
+                    LocalSliderDragging provides { aiSliderDragging = it },
+                ) {
+                  CleanDetailPanel(
                     state = aiEdits.cleanDetail,
                     packInstalled = AiEffects.cleanDetailPackReady(),
                     analysis = cleanDetailAnalysis,
@@ -2084,7 +2123,8 @@ private fun EditorScreenContent(
                     onChange = { pushAi(aiEdits.copy(cleanDetail = it)) },
                     onManageModels = onOpenModelSettings,
                     onBack = { resetAiView(); tool = Tool.Ai },
-                )
+                  )
+                }
 
                 Tool.GradeAssist -> GradeAssistPanel(
                     suggestions = gradeSuggestions,
@@ -2115,7 +2155,10 @@ private fun EditorScreenContent(
                     onBack = { resetAiView(); tool = Tool.Ai },
                 )
 
-                Tool.Sky -> SkyPanel(
+                Tool.Sky -> CompositionLocalProvider(
+                    LocalSliderDragging provides { aiSliderDragging = it },
+                ) {
+                  SkyPanel(
                     state = aiEdits.sky,
                     packInstalled = AiEffects.skyPackReady(),
                     skyPlatesReady = AiPackCatalog.SKIES_ID in packState.installed,
@@ -2125,7 +2168,8 @@ private fun EditorScreenContent(
                     onAnalyze = { analyzeMaps(false, false, true, force = true) },
                     onManageModels = onOpenModelSettings,
                     onBack = { resetAiView(); tool = Tool.Ai },
-                )
+                  )
+                }
 
                 Tool.None -> Unit
             }

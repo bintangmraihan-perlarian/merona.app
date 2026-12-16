@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Bitmap.Config
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -207,7 +208,7 @@ object AiEffects {
                 val pixels = out.width.toLong() * out.height.toLong()
                 if (pixels > MAX_DETAIL_PIXELS) {
                     throw IllegalStateException(
-                        "Detail needs a photo under 1 MP. Crop the photo first.",
+                        "Detail needs a photo under 4 MP. Crop the photo first.",
                     )
                 }
                 val scale = if (edits.detail.mode == "x2") 2 else 1
@@ -346,7 +347,7 @@ object AiEffects {
                 val bb = (p and 0xff) / 255f
                 val skyPixel = if (state.swapEnabled) {
                     val generated = if (platePx != null && pw > 0 && ph > 0) {
-                        plateSky(platePx, pw, ph, state, x.toFloat() / max(1, w - 1), v, skyAverage)
+                        plateSky(platePx, pw, ph, state, x.toFloat() / max(1, w - 1), v, skyAverage, w.toFloat() / max(1, h))
                     } else {
                         floatArrayOf(br, bg, bb)
                     }
@@ -403,22 +404,25 @@ object AiEffects {
         u: Float,
         v: Float,
         avg: Float,
+        aspect: Float,
     ): FloatArray {
-        val scale = max(0.35f, s.skyScale)
-        // Rotate the sky texture around the frame, then map the upper hemisphere of the
-        // equirectangular plate. Screen top is the zenith; the bottom of the frame is near horizon.
+        // Perspective projection onto a spherical sky plate. This keeps the plate's
+        // 360-degree horizontal layout and its zenith-to-horizon vertical structure,
+        // so pan and zoom never collapse the sky into flat colour bands or vertical streaks.
+        val scale = s.skyScale.coerceIn(0.35f, 2.5f)
+        val tanHalfV = 0.58f / scale
+        val sx = (u - 0.5f) * 2f * tanHalfV * aspect
+        val sy = (0.5f - v) * 2f * tanHalfV
         val rad = Math.toRadians(s.skyRotation.toDouble()).toFloat()
         val cs = cos(rad); val sn = sin(rad)
-        val du = (u - 0.5f) / scale
-        val dv = (v - 0.5f) / scale
-        val rx = du * cs - dv * sn + 0.5f
-        val ry = du * sn + dv * cs + 0.5f
-        var tu = (rx + s.skyX * 1.5f) % 1f
-        if (tu < 0f) tu += 1f
-        // Sample a broad band from upper sky to near horizon so clouds keep their real
-        // photographed proportions instead of being stretched from a thin strip.
-        val horizon = 0.5f + s.skyY * 0.35f
-        val tv = (horizon + (v - 0.35f) * 1.2f / scale).coerceIn(0f, 0.499f)
+        val rx = sx * cs - sy * sn
+        val ry = sx * sn + sy * cs
+        val lon = atan2(rx, 1f) + Math.toRadians((s.skyX * 180f).toDouble()).toFloat()
+        val lat = (atan2(ry, sqrt(rx * rx + 1f)) + Math.toRadians((s.skyY * 25f).toDouble()).toFloat())
+            .coerceIn(0f, 1.5f)
+        var tu = lon / (2f * Math.PI.toFloat()) + 0.5f
+        tu -= kotlin.math.floor(tu)
+        val tv = (0.5f - lat / Math.PI.toFloat()).coerceIn(0.01f, 0.499f)
         val fx = tu * (pw - 1)
         val fy = tv * (ph - 1)
         val x0 = fx.toInt().coerceIn(0, pw - 1)
@@ -435,9 +439,9 @@ object AiEffects {
         }
         var r = ch(16); var g = ch(8); var b = ch(0)
         if (s.matchLight) {
-            val target = (avg * 1.15f).coerceIn(0.28f, 0.95f)
+            val target = (avg * 1.02f).coerceIn(0.26f, 0.88f)
             val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            val f = (target / max(0.16f, lum)).coerceIn(0.55f, 1.45f)
+            val f = (target / max(0.16f, lum)).coerceIn(0.5f, 1.18f)
             r *= f; g *= f; b *= f
         }
         return floatArrayOf(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
@@ -542,8 +546,8 @@ object AiEffects {
         val sr = FloatArray(planeCount) { lin(smallPx[it]) }
         val sg = FloatArray(planeCount) { linG(smallPx[it]) }
         val sb = FloatArray(planeCount) { linB(smallPx[it]) }
-        val lightR = max(1, (min(sw, sh) * 0.010f * state.blur).roundToInt())
-        val heavyR = max(lightR + 1, (min(sw, sh) * 0.032f * state.blur).roundToInt())
+        val lightR = max(1, (min(sw, sh) * 0.012f * state.blur).roundToInt())
+        val heavyR = max(lightR + 1, (min(sw, sh) * 0.055f * state.blur).roundToInt())
         val pLight = Plate(
             sw, sh,
             boxBlurFloat(sr.copyOf(), sw, sh, lightR),
@@ -568,7 +572,9 @@ object AiEffects {
 
         val out = IntArray(w * h)
         val focusDepth = state.focusDepth.coerceIn(0f, 1f)
-        val halfBand = 0.08f + state.depthOfField * 0.5f
+        val halfBand = 0.02f + state.depthOfField * 0.22f
+        val focusFar = max(focusDepth, 1f - focusDepth)
+        val focusSpan = max(0.03f, focusFar - halfBand)
         val lx = state.lightX.coerceIn(0f, 1f)
         val ly = state.lightY.coerceIn(0f, 1f)
         val lightCard = state.lightCard
@@ -586,7 +592,6 @@ object AiEffects {
         val subjDx = lx - subjCx
         val subjDy = ly - subjCy
         val subjLen = max(0.001f, sqrt(subjDx * subjDx + subjDy * subjDy))
-        val rimWidthFactor = 1f - state.rimWidth * 0.5f
 
         for (y in 0 until h) {
             val v = y.toFloat() / max(1, h - 1)
@@ -621,31 +626,44 @@ object AiEffects {
                 var bg = linG(p)
                 var bb = linB(p)
 
-                // Drift / focus blur.
+                // Drift depth blur plus an optional matte-backed background blur.
+                var depthMix = 0f
+                var coc = 0f
                 if (state.focusEnabled && state.focusAmount > 0.001f) {
                     val dist = abs(near - focusDepth)
-                    val coc = if (dist <= halfBand) 0f else ((dist - halfBand) / max(0.001f, 1f - halfBand)).coerceIn(0f, 1f)
-                    var mix = coc * state.focusAmount
-                    if (state.keepEveryoneSharp) mix *= (1f - alpha * 0.98f)
-                    if (mix > 0.001f) {
-                        val lr = samplePlane(pLight.r, sw, sh, u, v)
-                        val lg = samplePlane(pLight.g, sw, sh, u, v)
-                        val lb = samplePlane(pLight.b, sw, sh, u, v)
-                        val hr = samplePlane(heavyRgb.r, sw, sh, u, v)
-                        val hg = samplePlane(heavyRgb.g, sw, sh, u, v)
-                        val hb = samplePlane(heavyRgb.b, sw, sh, u, v)
-                        val blurR = lr + (hr - lr) * coc
-                        val blurG = lg + (hg - lg) * coc
-                        val blurB = lb + (hb - lb) * coc
-                        br = br + (blurR - br) * mix
-                        bg = bg + (blurG - bg) * mix
-                        bb = bb + (blurB - bb) * mix
-                        if (state.bokehGlow > 0.01f) {
-                            val gv = samplePlane(glow.glow, sw, sh, u, v) * state.bokehGlow * mix * 1.6f
-                            br += gv * 1.05f
-                            bg += gv
-                            bb += gv * 0.88f
-                        }
+                    coc = if (dist <= halfBand) 0f else ((dist - halfBand) / focusSpan).coerceIn(0f, 1f)
+                    depthMix = coc * state.focusAmount
+                    if (state.keepEveryoneSharp) depthMix *= (1f - alpha * 0.98f)
+                }
+                // When the subject is protected with Keep everyone sharp, blur the rest of
+                // the frame too. This covers depth-map misses such as water or distant walls.
+                val protectedBackground = if (state.focusEnabled && state.keepEveryoneSharp) {
+                    state.focusAmount.coerceIn(0f, 1f) * 0.65f
+                } else 0f
+                val backgroundStrength = max(state.backgroundBlur.coerceIn(0f, 1f), protectedBackground)
+                val backgroundMix = if (backgroundStrength > 0.001f) {
+                    backgroundStrength * (1f - alpha)
+                } else 0f
+                val mix = max(depthMix, backgroundMix)
+                if (mix > 0.001f) {
+                    val lr = samplePlane(pLight.r, sw, sh, u, v)
+                    val lg = samplePlane(pLight.g, sw, sh, u, v)
+                    val lb = samplePlane(pLight.b, sw, sh, u, v)
+                    val hr = samplePlane(heavyRgb.r, sw, sh, u, v)
+                    val hg = samplePlane(heavyRgb.g, sw, sh, u, v)
+                    val hb = samplePlane(heavyRgb.b, sw, sh, u, v)
+                    val useBackground = backgroundMix >= depthMix
+                    val blurR = if (useBackground) hr else lr + (hr - lr) * coc
+                    val blurG = if (useBackground) hg else lg + (hg - lg) * coc
+                    val blurB = if (useBackground) hb else lb + (hb - lb) * coc
+                    br = br + (blurR - br) * mix
+                    bg = bg + (blurG - bg) * mix
+                    bb = bb + (blurB - bb) * mix
+                    if (state.bokehGlow > 0.01f) {
+                        val gv = samplePlane(glow.glow, sw, sh, u, v) * state.bokehGlow * mix * 1.6f
+                        br += gv * 1.05f
+                        bg += gv
+                        bb += gv * 0.88f
                     }
                 }
 
@@ -667,14 +685,13 @@ object AiEffects {
                             evBackground = (bgLight - 0.1f) * lightAmount
                         }
                         "rim" -> {
-                            val edge = samplePlane(alphaLow, lrSize, lrSize, u, v) * (1f - rimWidthFactor)
                             val rimA = samplePlane(alphaBlur, lrSize, lrSize, u, v)
-                            val band = max(0f, alpha - rimA * 0.96f).coerceAtLeast(edge * 0.12f) * alpha
+                            val band = ((alpha - rimA * 0.98f).coerceAtLeast(0f) * alpha).coerceIn(0f, 1f)
                             val px = u - subjCx
                             val py = v - subjCy
                             val plen = max(0.001f, sqrt(px * px + py * py))
                             val face = (0.5f + 0.5f * (px * subjDx + py * subjDy) / (plen * subjLen)).coerceIn(0f, 1f)
-                            rimAdd = band * (0.25f + face * 0.95f) * lightAmount * lightPower * 2.4f
+                            rimAdd = (band * (0.18f + face * 0.82f) * lightAmount * lightPower * 1.35f).coerceIn(0f, 0.32f)
                             evSubject = lightAmount * lightPower * 0.18f * (0.4f + face)
                             evBackground = bgLight * lightAmount
                         }

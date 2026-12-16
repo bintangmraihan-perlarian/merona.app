@@ -95,15 +95,16 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 
 ## AI studio
 
-0.9.6 adds feature packs, a non-destructive AI stack, and region-based selective editing on top of
-the colour pipeline:
+0.9.7 adds feature packs, a non-destructive AI stack, region-based selective editing, and the
+current brand/camera plumbing on top of the colour pipeline:
 
 - **Model packs**: `AiPackCatalog` defines grouped packs and per-file pins;
   `AiPackRepository` downloads through DownloadManager, checks each SHA-256, installs under
   `models/<pack-id>/`, and cleans stale files. Packs are never bundled.
 - **Vision inference**: `VisionEngine` runs MODNet, Depth Anything V2 Small, U2Netp, SkyWater,
-  Real-ESRGAN x4v3, and Retinexformer through ONNX Runtime CPU. Calls are serialized and sessions
-  are switched one at a time so 4 GB phones only hold one model session in memory.
+  SlimSAM, Real-ESRGAN x4v3/x2plus, and Retinexformer through ONNX Runtime CPU. Calls are
+  serialized and sessions are switched one at a time so 4 GB phones only hold one model session
+  in memory.
 - **Analysis cache**: matte, depth, and sky maps are cached as PNGs under
   `filesDir/ai-cache/<photo>/` and can be regenerated. Changing geometry invalidates the maps.
 - **AI sidecars**: Depth Studio, Detail, Clean Detail, Sky, brush strokes, and matte model choice
@@ -129,6 +130,17 @@ parameters, or a colour/luminance rule at preview or export resolution; model ma
 through its mask in list order, after global colour and AI. Sidecars live in
 `filesDir/regions/`. Local controls exclude lens geometry and AI models. The shared Compose
 mask overlay handles brush, gradient, sampling, and two-finger zoom/pan.
+
+### Camera and brand
+
+`CameraController.lensChoices` enumerates back cameras and physical sensor IDs, converts each
+available focal length with its physical sensor size to a 35mm-equivalent ratio, and exposes the
+real optical zoom stops. The logical multi-camera zoom ratio switches sensors; devices without
+physical IDs fall back to the logical zoom range. CameraScreen reserves a preview region between
+the top bar and bottom controls so the aspect-fit viewfinder never overlaps the shutter.
+
+The Tone Curve launcher resources live in `app/src/main/res/`; local brand masters remain ignored
+under `branding/`. Public brand usage is documented in [BRANDING.md](BRANDING.md).
 
 Details are in [AI_FEATURES.md](AI_FEATURES.md).
 

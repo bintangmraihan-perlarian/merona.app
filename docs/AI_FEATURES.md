@@ -1,6 +1,6 @@
 # AI studio features
 
-Merona 0.9.6 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
+Merona 0.9.7 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
 one-time model pack download. Models are never bundled in the APK. The source, size, RAM estimate,
 and licence for each pack are shown in Settings and in the model manager.
 
@@ -70,13 +70,14 @@ Detail 2x is a non-destructive enhancement node.
 
 - **Detail Boost** keeps the source dimensions.
 - **Detail 2x** doubles export width and height.
-- Texture levels: Balanced, Keep texture, and Strong cleanup.
+- **Balanced** uses the native Real-ESRGAN x2plus model for true 2x.
+- **Keep texture** and **Strong cleanup** use the General x4v3 variants with area-averaged
+  downsampling.
 
-The editor shows a fast proxy preview. Export runs the full tiled model in a background worker.
-Export uses area-averaged downsampling from the native 4x result and larger overlapping tiles,
-so Detail Boost keeps the enhancement instead of blurring it away. Preview runs the same AI pass
-on the editing image. Detail export is limited to 4 MP; larger photos should be cropped first.
-The export dialog and share path apply the same node, so dimensions and pixels match.
+Export runs tiled inference in a background worker and streams each finished tile into the final
+bitmap, so memory stays bounded per tile instead of holding full-image float accumulators. Output
+is limited by device memory up to 48 MP. Very large exports can take minutes and may fail if memory
+runs out. The export dialog and share path apply the same node, so dimensions and pixels match.
 
 ### Clean Detail
 
@@ -112,11 +113,16 @@ Contrast, Saturation, and Temperature without touching the subject.
 
 Sky Swap uses the downloadable Merona Skies pack: photographic CC0 HDR captures (Clear Day,
 Golden Hour, Dusk, Storm, Night), tone mapped on the phone. The plate is sampled through a
-perspective spherical sky projection, so Scale, Position X/Y, and Rotation keep the clouds'
-photographed perspective at every setting and wrap cleanly across the sky. Match scene light
-balances exposure against the detected sky. The renderer then blends behind the detected mask.
-Complex reflections, fine branches, and water may need mask refinement. Swapping is a composite,
-not generative sky synthesis.
+perspective spherical sky projection aligned to the detected horizon, so Scale, Position X/Y, and
+Rotation keep the clouds' photographed perspective at every setting and wrap cleanly across the
+sky. Match scene light balances exposure against the detected sky.
+
+Scene Match then relights the foreground toward the new sky. It uses time-of-day exposure and
+colour profiles, directional light from Light X/Y, atmospheric haze near the sky boundary, edge
+light wrap around subjects, and optional skin-tone protection. Every part has a strength control
+and can be disabled. The renderer then blends behind the detected mask. Complex reflections, fine
+branches, and water may need mask refinement; the Foreground Region source can retouch the scene
+manually after the swap. Swapping is a composite, not generative sky synthesis.
 
 ## Sidecars, undo, and export
 
@@ -136,6 +142,10 @@ sidecar and apply the stack after object removal, geometry, and colour rendering
 - Depth Anything V2 Small: https://huggingface.co/onnx-community/depth-anything-v2-small, Apache-2.0.
 - U2Netp: https://huggingface.co/BritishWerewolf/U-2-Netp, Apache-2.0.
 - Real-ESRGAN General x4v3: https://huggingface.co/openpixels-app/browser-models, BSD-3-Clause.
+- Real-ESRGAN x2plus ONNX: https://huggingface.co/swyrocks/unfade-realesrgan-x2plus-onnx,
+  BSD-3-Clause.
+- SlimSAM 77-uniform quantized ONNX: https://huggingface.co/Xenova/slimsam-77-uniform,
+  Apache-2.0.
 - Retinexformer ONNX sample: https://github.com/Kazuhito00/Retinexformer-ONNX-Sample, MIT code;
   check the upstream checkpoint dataset notices before redistribution.
 - SkyWater SegFormer B2: https://huggingface.co/Realcat/skywater_seg, MIT; confirm the upstream
@@ -148,10 +158,12 @@ sidecar and apply the stack after object removal, geometry, and colour rendering
 
 - MODNet is people-first. U2Netp is a light single-object fallback, not a universal segmenter.
 - Depth is relative, so focus and lighting controls use 0 to 100 rather than metres or f-stops.
-- Detail export is capped at 4 MP on phone CPU; larger images need cropping.
+- Detail 2x streams tiles and supports up to 48 MP output. Very large exports depend on device
+  memory and can take minutes.
 - Region local edits exclude lens correction, colour-fringing removal, vignette, and AI models.
 - Tap Select runs on the editing preview and can take several seconds per tap.
-- Scene Match is a controlled colour and light composite, not generative relighting.
 - Clean Detail is conservative and intentionally gated for dark photos.
-- Sky Swap is a designed composite and has limits on water and glass reflections.
+- Sky Swap is a designed composite and has limits on water and glass reflections. Merona Skies
+  uses 2K HDR plates in this release. Scene Match is controlled colour and light processing, not
+  generative relighting.
 - AOT-GAN, face restoration, diffusion inpainting, and generative expand are not offered.

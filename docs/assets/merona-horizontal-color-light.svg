@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 256" width="860" height="256" role="img" aria-labelledby="title">
+  <title id="title">Merona horizontal lockup — colour (light surface)</title>
+  <g id="symbol">
+    <path fill="#111115" d="M 28 192 V 52 A 24 24 0 0 1 52 28 H 192 C 130 56 116 176 28 192 Z"/>
+    <path fill="#B86E00" d="M 228 64 V 204 A 24 24 0 0 1 204 228 H 64 C 126 200 140 80 228 64 Z"/>
+  </g>
+  <g id="wordmark" fill="#111115" fill-rule="evenodd" transform="translate(284, 0)">
+    <path d="M 0 80 H 16 L 41 124 L 66 80 H 82 V 176 H 68 V 104 L 46 144 H 36 L 14 104 V 176 H 0 Z"/>
+    <path d="M 108 80 H 166 V 93 H 122 V 121 H 158 V 134 H 122 V 163 H 166 V 176 H 108 Z"/>
+    <path d="M 192 80 H 226 A 28 28 0 0 1 235 134.5 L 256 176 H 240 L 220 136 H 206 V 176 H 192 Z M 206 93 V 123 H 226 A 15 15 0 0 0 226 93 Z"/>
+    <path d="M 317 78 A 39 50 0 1 1 316.9 78 Z M 317 91 A 25 37 0 1 0 317.1 91 Z"/>
+    <path d="M 378 80 H 393 L 432 150 V 80 H 446 V 176 H 431 L 392 106 V 176 H 378 Z"/>
+    <path d="M 498 78 H 512 L 542 176 H 527 L 520 152 H 490 L 483 176 H 468 Z M 505 97 L 493 140 H 517 Z"/>
+  </g>
+</svg>

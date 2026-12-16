@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Merona logo — colour (dark surface)</title>
+  <g id="symbol">
+    <path fill="#F5F5F7" d="M 28 192 V 52 A 24 24 0 0 1 52 28 H 192 C 130 56 116 176 28 192 Z"/>
+    <path fill="#F5B962" d="M 228 64 V 204 A 24 24 0 0 1 204 228 H 64 C 126 200 140 80 228 64 Z"/>
+  </g>
+</svg>

@@ -1,4 +1,10 @@
-# Merona
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/merona-horizontal-color-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/merona-horizontal-color-light.svg">
+    <img alt="Merona" src="docs/assets/merona-horizontal-color-light.svg" width="360">
+  </picture>
+</p>
 
 Merona (Indonesian for colourful) is a camera and photo editor for Android. It imports presets,
 develops photos with a GPU pipeline, and exports presets that the reference mobile editor can
@@ -29,6 +35,16 @@ import.
     <td align="center"><img src="docs/shots/tools.jpg" width="220"><br><sub>Develop</sub></td>
   </tr>
 </table>
+
+## Branding
+
+The Merona mark is **Tone Curve**: a rounded frame divided by the optical S-curve of photographic
+tone grading. Paper White is the light plane; Golden Hour Amber is the warm plane. The app uses the
+identity in the adaptive launcher icon, Android 13 monochrome icon, splash canvas, and Settings
+lockup. The local `branding/` masters are excluded from Git; committed runtime and documentation
+assets live under `app/src/main/res/` and `docs/assets/`.
+
+See [docs/BRANDING.md](docs/BRANDING.md) for colours, usage, and clear-space rules.
 
 ## Features
 
@@ -198,7 +214,12 @@ locally. Known gaps:
   enhancement remain whole-image only. AI masks cover people-first portraits, a light
   single-object fallback, and sky; arbitrary multi-object segmentation, face restoration,
   generative expand, and healing layers are not implemented;
-- Detail 2x streams tiles into the output, so export is limited by output memory (up to 48 MP output) rather than a 4 MP cap; very large exports can take minutes;
+- Detail 2x streams tiles into the output, so export is limited by output memory (up to 48 MP
+  output) rather than a 4 MP cap. Very large exports can take minutes;
+- Merona Skies uses 2K HDR plates in this release; Tap Select runs on the editing preview and can
+  take several seconds per tap;
+- camera lens stops depend on the physical sensors and zoom range exposed by Camera2. Devices that
+  hide physical IDs fall back to the logical zoom range;
 - Clean Detail uses the Retinexformer ONNX fallback and is intentionally exposure-gated;
 - local adjustments in imported presets are applied globally;
 - three looks remain above 3 ΔE2000;

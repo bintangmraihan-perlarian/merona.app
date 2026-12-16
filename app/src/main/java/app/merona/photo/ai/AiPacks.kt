@@ -32,6 +32,9 @@ object AiPackCatalog {
     const val LOWLIGHT_ID = "clean-detail"
     const val SKY_ID = "sky-grade"
     const val SKIES_ID = "merona-skies"
+    const val SELECT_ID = "tap-select"
+    const val SELECT_ENCODER_FILE = "slimsam_vision_encoder.onnx"
+    const val SELECT_DECODER_FILE = "slimsam_prompt_decoder.onnx"
 
     const val MODNET_FILE = "modnet.onnx"
     const val DEPTH_FILE = "depth_v2_small.onnx"
@@ -39,6 +42,7 @@ object AiPackCatalog {
     const val DETAIL_DN50_FILE = "realesr_dn50.onnx"
     const val DETAIL_WDN_FILE = "realesr_wdn.onnx"
     const val DETAIL_X4V3_FILE = "realesr_x4v3.onnx"
+    const val DETAIL_X2_FILE = "realesrgan_x2plus.onnx"
     const val LOWLIGHT_FILE = "retinexformer_lol_v2_real.onnx"
     const val SKY_FILE = "skywater_segformer_b2_fp32.onnx"
 
@@ -82,14 +86,50 @@ object AiPackCatalog {
             sourceUrl = "https://huggingface.co/Xenova/modnet",
         ),
         AiModelPack(
+            id = SELECT_ID,
+            name = "Tap Select",
+            summary = "Tap an object to make a precise selection mask",
+            description = "SlimSAM finds a person, building, tree, sky area, or object from one tap. " +
+                "Use it as a Regions mask source, then refine with the brush. Runs offline and uses " +
+                "about 14 MB of quantized ONNX weights.",
+            files = listOf(
+                AiPackFile(
+                    fileName = SELECT_ENCODER_FILE,
+                    url = "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/" +
+                        "main/onnx/vision_encoder_quantized.onnx",
+                    sha256 = "cce23c7b2e5d4f330932738fb67ba518e04b0d99ccdd1cccd22a7da4e01f2971",
+                    bytes = 8_882_165L,
+                ),
+                AiPackFile(
+                    fileName = SELECT_DECODER_FILE,
+                    url = "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/" +
+                        "main/onnx/prompt_encoder_mask_decoder_quantized.onnx",
+                    sha256 = "cb90b279f549d2cab7fd6e20c38522438c65d84bdcca3d2a764cff7d857fdce2",
+                    bytes = 4_903_810L,
+                ),
+            ),
+            minRamGb = 4,
+            speed = "3 to 8 seconds per tap",
+            bestFor = "Tap-to-select in Regions",
+            license = "Apache-2.0",
+            sourceLabel = "Hugging Face: Xenova/slimsam-77-uniform",
+            sourceUrl = "https://huggingface.co/Xenova/slimsam-77-uniform",
+        ),
+        AiModelPack(
             id = DETAIL_ID,
             name = "Detail 2x",
             summary = "AI detail boost and 2x upscale",
-            description = "Real-ESRGAN General x4v3 with three texture levels: balanced, " +
-                "keep texture, and strong cleanup. The 4x model runs on tiles; Detail Boost " +
-                "returns to the original size and Detail 2x writes double dimensions. CPU " +
-                "cost is high, so large photos should be cropped first.",
+            description = "Native Real-ESRGAN x2plus for true double resolution, plus General " +
+                "x4v3 texture variants for Detail Boost and cleanup. Tiles stream into the final " +
+                "image, so full-resolution 2x is limited by output memory rather than a 4 MP cap.",
             files = listOf(
+                AiPackFile(
+                    fileName = DETAIL_X2_FILE,
+                    url = "https://huggingface.co/swyrocks/unfade-realesrgan-x2plus-onnx/resolve/" +
+                        "main/realesrgan-x2plus.onnx",
+                    sha256 = "4f17d96ebe9ece84257464c574d93a3cc3e7604da2097815e02952a1c84c1cb9",
+                    bytes = 67_156_252L,
+                ),
                 AiPackFile(
                     fileName = DETAIL_DN50_FILE,
                     url = "https://huggingface.co/openpixels-app/browser-models/resolve/" +
@@ -112,12 +152,12 @@ object AiPackCatalog {
                     bytes = 4_866_422L,
                 ),
             ),
-            minRamGb = 4,
-            speed = "Depends on crop size",
-            bestFor = "Small photos, crops, old scans",
+            minRamGb = 6,
+            speed = "Minutes for large 2x exports",
+            bestFor = "Full-resolution 2x, crops, old photos",
             license = "BSD-3-Clause",
-            sourceLabel = "Hugging Face: openpixels-app/browser-models",
-            sourceUrl = "https://huggingface.co/openpixels-app/browser-models",
+            sourceLabel = "Hugging Face: swyrocks/unfade-realesrgan-x2plus-onnx, openpixels-app/browser-models",
+            sourceUrl = "https://huggingface.co/swyrocks/unfade-realesrgan-x2plus-onnx",
         ),
         AiModelPack(
             id = LOWLIGHT_ID,

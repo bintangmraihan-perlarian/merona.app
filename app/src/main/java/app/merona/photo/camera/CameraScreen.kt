@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -293,6 +294,8 @@ private fun CameraScreenContent(
     var photoEv by remember { mutableFloatStateOf(0f) }
     var evInteractionTick by remember { mutableIntStateOf(0) }
     var viewfinderSize by remember { mutableStateOf(IntSize.Zero) }
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
 
     // Isolated Pro mode state (switching back to Photo/Video resets camera to full Auto!).
     var proSelected by remember { mutableStateOf<Int?>(null) }
@@ -405,12 +408,25 @@ private fun CameraScreenContent(
     val rotModifier = Modifier.graphicsLayer { rotationZ = iconRotation }
 
     Box(Modifier.fillMaxSize().background(palette.canvas)) {
-        // Viewfinder frame: GLES 3.0 3D-LUT preview cropping the native 4:3 stream cleanly.
+        // The preview lives in the space left between the top bar and bottom camera controls.
         Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .aspectRatio(aspect)
+                .fillMaxSize()
+                .padding(
+                    top = with(density) { topBarHeightPx.toDp() },
+                    bottom = with(density) { bottomBarHeightPx.toDp() },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+          BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val availW = maxWidth
+            val availH = maxHeight
+            val previewW = if (availW / availH.coerceAtLeast(1.dp) > aspect) availH * aspect else availW
+            val previewH = previewW / aspect
+            // Viewfinder frame: GLES 3.0 3D-LUT preview cropping the native 4:3 stream cleanly.
+            Box(
+            modifier = Modifier
+                .size(previewW, previewH)
                 .clipToBounds()
                 .onSizeChanged { viewfinderSize = it }
                 .pointerInput(Unit) {
@@ -603,12 +619,15 @@ private fun CameraScreenContent(
                     modifier = Modifier.align(Alignment.Center).then(rotModifier),
                 )
             }
+            }
+          }
         }
 
         // Top controls bar (all icons smoothly rotate with physical phone orientation!).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .onSizeChanged { topBarHeightPx = it.height }
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -688,6 +707,7 @@ private fun CameraScreenContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .onSizeChanged { bottomBarHeightPx = it.height }
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

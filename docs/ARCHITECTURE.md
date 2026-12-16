@@ -95,7 +95,7 @@ Stable Diffusion inpainting, and Flux Fill are desktop-class and are not offered
 
 ## AI studio
 
-0.9.5 adds feature packs, a non-destructive AI stack, and region-based selective editing on top of
+0.9.6 adds feature packs, a non-destructive AI stack, and region-based selective editing on top of
 the colour pipeline:
 
 - **Model packs**: `AiPackCatalog` defines grouped packs and per-file pins;
@@ -109,9 +109,11 @@ the colour pipeline:
 - **AI sidecars**: Depth Studio, Detail, Clean Detail, Sky, brush strokes, and matte model choice
   are saved in `filesDir/ai-edits/<photo>.json`. Export re-renders from the original at full
   resolution; no baked AI pixels are stored in the sidecar.
-- **Compositor**: `AiEffects` applies Clean Detail, Sky Grade or Sky Swap, Depth Studio focus and
-  lighting, then Detail Boost or Detail 2x. Sky plates are projected onto a spherical sky field;
-  slider drags use a small live preview and settle to full preview resolution on release. Preview and export share the path; export uses
+- **Compositor**: `AiEffects` applies Clean Detail, Sky Grade or Sky Swap with Scene Match
+  foreground relighting, Depth Studio focus and lighting, then Detail Boost or Detail 2x. Sky plates
+  are projected onto a spherical sky field aligned to the detected horizon; Detail tiles stream
+  into the final bitmap; slider drags use a small live preview and settle to full preview
+  resolution on release. SlimSAM Tap Select runs through the shared serialized ONNX Runtime engine. Preview and export share the path; export uses
   background workers and maps. Map and blur work is done on reduced-resolution fields, while
   focus pins and brush strokes remain in normalized coordinates.
 - **Undo and export**: AI state participates in history alongside colour params and removals.

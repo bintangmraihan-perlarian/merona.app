@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  * same code path so what the user sees matches the exported photo.
  */
 object AiEffects {
-    const val MAX_DETAIL_PIXELS = 4_000_000
+    const val MAX_DETAIL_OUTPUT_PIXELS = 48_000_000
 
     private const val LUT_SIZE = 4096
     private const val LIN_MAX = 4.0f
@@ -48,10 +48,20 @@ object AiEffects {
         AiPackRepository.file(packId, fileName)
 
     fun detailModelFile(variant: String): java.io.File? = when (variant) {
+        "x2" -> modelFile(AiPackCatalog.DETAIL_ID, AiPackCatalog.DETAIL_X2_FILE)
         "texture" -> modelFile(AiPackCatalog.DETAIL_ID, AiPackCatalog.DETAIL_WDN_FILE)
         "clean" -> modelFile(AiPackCatalog.DETAIL_ID, AiPackCatalog.DETAIL_X4V3_FILE)
         else -> modelFile(AiPackCatalog.DETAIL_ID, AiPackCatalog.DETAIL_DN50_FILE)
     }
+
+    fun selectPackReady(): Boolean =
+        modelFile(AiPackCatalog.SELECT_ID, AiPackCatalog.SELECT_ENCODER_FILE) != null &&
+            modelFile(AiPackCatalog.SELECT_ID, AiPackCatalog.SELECT_DECODER_FILE) != null
+
+    fun selectModelFile(decoder: Boolean): java.io.File? = modelFile(
+        AiPackCatalog.SELECT_ID,
+        if (decoder) AiPackCatalog.SELECT_DECODER_FILE else AiPackCatalog.SELECT_ENCODER_FILE,
+    )
 
     fun cleanDetailModelFile(): java.io.File? =
         modelFile(AiPackCatalog.LOWLIGHT_ID, AiPackCatalog.LOWLIGHT_FILE)
@@ -66,7 +76,7 @@ object AiEffects {
     fun skyPackReady(): Boolean =
         modelFile(AiPackCatalog.SKY_ID, AiPackCatalog.SKY_FILE) != null
 
-    fun detailPackReady(): Boolean = detailModelFile("balanced") != null
+    fun detailPackReady(): Boolean = detailModelFile("balanced") != null && detailModelFile("x2") != null
 
     fun cleanDetailPackReady(): Boolean = cleanDetailModelFile() != null
 
@@ -201,20 +211,21 @@ object AiEffects {
             }
         }
         if (edits.detail.enabled) {
-            val model = detailModelFile(edits.detail.variant)
+            val nativeX2 = edits.detail.mode == "x2" && edits.detail.variant == "balanced"
+            val model = detailModelFile(if (nativeX2) "x2" else edits.detail.variant)
             if (model == null) {
-                if (forExport) throw IllegalStateException("Download the Detail 2x pack first")
+                if (forExport) throw IllegalStateException("Download the updated Detail 2x pack first")
             } else if (forExport) {
-                val pixels = out.width.toLong() * out.height.toLong()
-                if (pixels > MAX_DETAIL_PIXELS) {
+                val scale = if (edits.detail.mode == "x2") 2 else 1
+                val outPixels = out.width.toLong() * out.height.toLong() * scale * scale
+                if (outPixels > MAX_DETAIL_OUTPUT_PIXELS) {
                     throw IllegalStateException(
-                        "Detail needs a photo under 4 MP. Crop the photo first.",
+                        "Detail export is too large (${outPixels / 1_000_000} MP output). Crop the photo first.",
                     )
                 }
-                val scale = if (edits.detail.mode == "x2") 2 else 1
-                out = VisionEngine.upscale(out, model, scale)
+                out = VisionEngine.upscale(out, model, scale, if (nativeX2) 2 else 4)
             } else {
-                out = applyDetailPreview(photoName, out, edits.detail, model)
+                out = applyDetailPreview(photoName, out, edits.detail, model, if (nativeX2) 2 else 4)
             }
         }
         return out
@@ -300,27 +311,103 @@ object AiEffects {
         val mapH = mask.height
         val mapPx = IntArray(mapW * mapH)
         mask.getPixels(mapPx, 0, mapW, 0, 0, mapW, mapH)
+        val alphaMap = FloatArray(mapW * mapH) { ((mapPx[it] and 0xff) / 255f) }
         val out = IntArray(w * h)
-        // Use the detected sky's luminance so replacement light matches the scene, not the ground.
-        var skyLumSum = 0.0
+
+        // Stats of the original sky, including its colour balance and horizon row.
+        var skyLumSum = 0.0; var skyRSum = 0.0; var skyGSum = 0.0; var skyBSum = 0.0
         var skyWeight = 0.0
+        var lastSkyRow = -1
         for (y in 0 until h) {
             val my = (y.toFloat() / max(1, h - 1) * (mapH - 1)).roundToInt().coerceIn(0, mapH - 1)
+            var rowWeight = 0f
             for (x in 0 until w) {
                 val mx = (x.toFloat() / max(1, w - 1) * (mapW - 1)).roundToInt().coerceIn(0, mapW - 1)
-                val m = ((mapPx[my * mapW + mx] and 0xff) / 255f)
+                val m = alphaMap[my * mapW + mx]
                 if (m > 0.05f) {
                     val p = src[y * w + x]
-                    val lum = (0.2126 * ((p shr 16) and 0xff) + 0.7152 * ((p shr 8) and 0xff) + 0.0722 * (p and 0xff)) / 255.0
-                    skyLumSum += lum * m
-                    skyWeight += m
+                    val r = ((p shr 16) and 0xff) / 255.0
+                    val g = ((p shr 8) and 0xff) / 255.0
+                    val b = (p and 0xff) / 255.0
+                    skyRSum += r * m; skyGSum += g * m; skyBSum += b * m
+                    skyLumSum += (0.2126 * r + 0.7152 * g + 0.0722 * b) * m
+                    skyWeight += m; rowWeight += m
                 }
             }
+            if (rowWeight > w * 0.025f) lastSkyRow = y
         }
         val skyAverage = (skyLumSum / max(0.001, skyWeight)).toFloat().coerceIn(0.05f, 0.95f)
+        val origSkyR = (skyRSum / max(0.001, skyWeight)).toFloat().coerceIn(0.02f, 0.98f)
+        val origSkyG = (skyGSum / max(0.001, skyWeight)).toFloat().coerceIn(0.02f, 0.98f)
+        val origSkyB = (skyBSum / max(0.001, skyWeight)).toFloat().coerceIn(0.02f, 0.98f)
+        val horizonV = if (lastSkyRow >= 0) {
+            (lastSkyRow.toFloat() / max(1, h - 1)).coerceIn(0.18f, 0.78f)
+        } else 0.35f
+
         val pw = plate?.width ?: 0
         val ph = plate?.height ?: 0
         val platePx = if (plate != null) IntArray(pw * ph).also { plate.getPixels(it, 0, pw, 0, 0, pw, ph) } else null
+
+        // Average colour of the new plate's sky so the foreground can be relit to match it.
+        var plateR = 0f; var plateG = 0f; var plateB = 0f; var plateCount = 0
+        if (platePx != null && pw > 0 && ph > 0) {
+            var py = 0
+            val pyEnd = (ph * 0.46f).toInt().coerceAtLeast(1)
+            val stepY = max(4, ph / 64)
+            val stepX = max(4, pw / 128)
+            while (py < pyEnd) {
+                var px = 0
+                while (px < pw) {
+                    val c = platePx[py * pw + px]
+                    plateR += ((c shr 16) and 0xff) / 255f
+                    plateG += ((c shr 8) and 0xff) / 255f
+                    plateB += (c and 0xff) / 255f
+                    plateCount++; px += stepX
+                }
+                py += stepY
+            }
+        }
+        val newSkyR = if (plateCount > 0) (plateR / plateCount).coerceIn(0.03f, 0.97f) else origSkyR
+        val newSkyG = if (plateCount > 0) (plateG / plateCount).coerceIn(0.03f, 0.97f) else origSkyG
+        val newSkyB = if (plateCount > 0) (plateB / plateCount).coerceIn(0.03f, 0.97f) else origSkyB
+        val newSkyLum = max(0.04f, 0.2126f * newSkyR + 0.7152f * newSkyG + 0.0722f * newSkyB)
+        val origLum = max(0.04f, 0.2126f * origSkyR + 0.7152f * origSkyG + 0.0722f * origSkyB)
+        val brightnessDelta = (kotlin.math.ln((newSkyLum / origLum).toDouble()) / kotlin.math.ln(2.4)).toFloat().coerceIn(-1.5f, 1.5f)
+
+        // Curated time-of-day light profiles for the foreground.
+        val profile = when (state.skyPreset) {
+            "golden" -> floatArrayOf(-0.24f, 0.28f, 1.05f, 0.035f, -0.015f)
+            "dusk" -> floatArrayOf(-0.38f, 0.14f, 0.95f, 0.045f, 0.04f)
+            "storm" -> floatArrayOf(-0.22f, -0.12f, 0.84f, -0.02f, 0.015f)
+            "night" -> floatArrayOf(-1.35f, -0.28f, 0.72f, -0.03f, 0.09f)
+            else -> floatArrayOf(-0.04f, 0.0f, 1.0f, 0f, 0f)
+        }
+        val relightStrength = if (state.swapEnabled && state.relightEnabled) state.relightStrength.coerceIn(0f, 1.2f) else 0f
+        val relightEv = profile[0] + brightnessDelta * 0.35f + state.relightExposure
+        val relightWarm = profile[1] + state.relightWarmth + ((newSkyR - newSkyB) - (origSkyR - origSkyB)) * 0.45f
+        val relightSat = profile[2]
+        val relightTintR = profile[3]
+        val relightTintB = profile[4]
+        val lightX = state.relightLightX.coerceIn(0f, 1f)
+        val lightY = state.relightLightY.coerceIn(0f, 1f)
+        val hazeStrength = state.relightHaze.coerceIn(0f, 1f)
+        val wrapStrength = state.relightEdgeWrap.coerceIn(0f, 1f)
+        val proxRadius = max(2, min(mapW, mapH) / 40)
+        val proximity = if (relightStrength > 0.001f && (hazeStrength > 0.001f || wrapStrength > 0.001f)) {
+            boxBlurFloat(alphaMap.copyOf(), mapW, mapH, proxRadius)
+        } else null
+
+        fun skinAmount(r: Float, g: Float, b: Float): Float {
+            if (!state.protectSkin) return 0f
+            val maxC = max(r, max(g, b)); val minC = min(r, min(g, b))
+            if (maxC < 0.18f || maxC - minC < 0.045f) return 0f
+            val warm = r > g * 0.98f && g > b * 0.98f && r > b
+            if (!warm) return 0f
+            val h = (r - g) / max(0.001f, r - b)
+            val hw = if (h in 0.12f..0.78f) 1f else 0f
+            return hw
+        }
+
         for (y in 0 until h) {
             val gy = y.toFloat() / max(1, h - 1) * (mapH - 1)
             val y0 = gy.toInt().coerceIn(0, mapH - 1)
@@ -332,22 +419,63 @@ object AiEffects {
                 val x0 = gx.toInt().coerceIn(0, mapW - 1)
                 val x1 = (x0 + 1).coerceAtMost(mapW - 1)
                 val fx = gx - x0
-                val a00 = (mapPx[y0 * mapW + x0] and 0xff).toFloat()
-                val a10 = (mapPx[y0 * mapW + x1] and 0xff).toFloat()
-                val a01 = (mapPx[y1 * mapW + x0] and 0xff).toFloat()
-                val a11 = (mapPx[y1 * mapW + x1] and 0xff).toFloat()
-                val m = ((a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy) / 255f
+                val a00 = mapPx[y0 * mapW + x0] and 0xff
+                val a10 = mapPx[y0 * mapW + x1] and 0xff
+                val a01 = mapPx[y1 * mapW + x0] and 0xff
+                val a11 = mapPx[y1 * mapW + x1] and 0xff
+                val m = (((a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy) / 255f).coerceIn(0f, 1f)
                 val p = src[y * w + x]
+                var br = ((p shr 16) and 0xff) / 255f
+                var bg = ((p shr 8) and 0xff) / 255f
+                var bb = (p and 0xff) / 255f
+
+                // Scene Match relights the non-sky foreground toward the new sky's light.
+                if (relightStrength > 0.001f && m < 0.999f) {
+                    val prox = if (proximity != null) {
+                        val px = proximity[y0 * mapW + x0] * (1 - fx) + proximity[y0 * mapW + x1] * fx
+                        val py = proximity[y1 * mapW + x0] * (1 - fx) + proximity[y1 * mapW + x1] * fx
+                        (px * (1 - fy) + py * fy).coerceIn(0f, 1f)
+                    } else 0f
+                    val skin = skinAmount(br, bg, bb)
+                    val skinGuard = 1f - skin * 0.5f
+                    val u = x.toFloat() / max(1, w - 1)
+                    val dir = (((u - 0.5f) * (lightX - 0.5f) + (v - 0.42f) * (lightY - 0.42f)) * 3.2f).coerceIn(-1f, 1f)
+                    val fw = (1f - m) * relightStrength
+                    val ev = (relightEv + dir * 0.16f) * fw * (0.55f + 0.45f * skinGuard)
+                    val gain = 2f.pow(ev)
+                    val warm = relightWarm * fw * skinGuard
+                    br *= gain * (1f + warm * 0.24f + relightTintR * fw * skinGuard)
+                    bg *= gain * (1f + relightTintR * 0.3f * fw)
+                    bb *= gain * (1f - warm * 0.22f + relightTintB * fw * skinGuard)
+                    val l = 0.2126f * br + 0.7152f * bg + 0.0722f * bb
+                    val sat = 1f + (relightSat - 1f) * fw
+                    br = l + (br - l) * sat
+                    bg = l + (bg - l) * sat
+                    bb = l + (bb - l) * sat
+                    // Atmospheric haze and edge light wrap from the new sky.
+                    val edge = (prox * (1f - m) * fw).coerceIn(0f, 1f)
+                    val haze = (edge * hazeStrength * 0.42f).coerceIn(0f, 0.45f)
+                    if (haze > 0.0005f) {
+                        br = br * (1 - haze) + newSkyR * haze
+                        bg = bg * (1 - haze) + newSkyG * haze
+                        bb = bb * (1 - haze) + newSkyB * haze
+                    }
+                    val wrap = edge * wrapStrength * 0.3f
+                    if (wrap > 0.0005f) {
+                        br += newSkyR * wrap
+                        bg += newSkyG * wrap
+                        bb += newSkyB * wrap
+                    }
+                    br = br.coerceIn(0f, 1f); bg = bg.coerceIn(0f, 1f); bb = bb.coerceIn(0f, 1f)
+                }
+
                 if (m <= 0.004f) {
-                    out[y * w + x] = p
+                    out[y * w + x] = argb((br * 255f).roundToInt(), (bg * 255f).roundToInt(), (bb * 255f).roundToInt())
                     continue
                 }
-                val br = ((p shr 16) and 0xff) / 255f
-                val bg = ((p shr 8) and 0xff) / 255f
-                val bb = (p and 0xff) / 255f
                 val skyPixel = if (state.swapEnabled) {
                     val generated = if (platePx != null && pw > 0 && ph > 0) {
-                        plateSky(platePx, pw, ph, state, x.toFloat() / max(1, w - 1), v, skyAverage, w.toFloat() / max(1, h))
+                        plateSky(platePx, pw, ph, state, x.toFloat() / max(1, w - 1), v, skyAverage, w.toFloat() / max(1, h), horizonV)
                     } else {
                         floatArrayOf(br, bg, bb)
                     }
@@ -405,6 +533,7 @@ object AiEffects {
         v: Float,
         avg: Float,
         aspect: Float,
+        horizonV: Float = 0.35f,
     ): FloatArray {
         // Perspective projection onto a spherical sky plate. This keeps the plate's
         // 360-degree horizontal layout and its zenith-to-horizon vertical structure,
@@ -412,7 +541,7 @@ object AiEffects {
         val scale = s.skyScale.coerceIn(0.35f, 2.5f)
         val tanHalfV = 0.58f / scale
         val sx = (u - 0.5f) * 2f * tanHalfV * aspect
-        val sy = (0.5f - v) * 2f * tanHalfV
+        val sy = (horizonV - v) * 2f * tanHalfV * 1.35f
         val rad = Math.toRadians(s.skyRotation.toDouble()).toFloat()
         val cs = cos(rad); val sn = sin(rad)
         val rx = sx * cs - sy * sn
@@ -458,6 +587,7 @@ object AiEffects {
         base: Bitmap,
         state: DetailState,
         model: java.io.File,
+        modelScale: Int = 4,
     ): Bitmap {
         val key = "$photoName:${base.width}x${base.height}:${state.mode}:${state.variant}:${model.lastModified()}"
         if (detailCacheBase?.let { it === base } == true && detailCacheKey == key) {
@@ -469,7 +599,7 @@ object AiEffects {
         val ph = max(16, (base.height * scale).roundToInt())
         val proxy = Bitmap.createScaledBitmap(base, pw, ph, true)
         val outScale = if (state.mode == "x2") 2 else 1
-        val enhanced = VisionEngine.upscale(proxy, model, outScale)
+        val enhanced = VisionEngine.upscale(proxy, model, outScale, modelScale)
         proxy.recycle()
         val result = Bitmap.createScaledBitmap(enhanced, base.width, base.height, true)
         enhanced.recycle()

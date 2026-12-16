@@ -707,15 +707,15 @@ fun DetailPanel(
                 val outW = if (state.mode == "x2") baseWidth * 2 else baseWidth
                 val outH = if (state.mode == "x2") baseHeight * 2 else baseHeight
                 Text(
-                    "Preview runs the AI pass before export: $baseWidth×$baseHeight -> $outW×$outH",
+                    "Preview runs the AI pass before export: $baseWidth×$baseHeight -> $outW×$outH. " +
+                        "Full export can reach ${AiEffects.MAX_DETAIL_OUTPUT_PIXELS / 1_000_000} MP output.",
                     color = palette.muted,
                     style = MeronaType.bodySmall,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                if (pixels > AiEffects.MAX_DETAIL_PIXELS) {
+                if (pixels > 12_000_000 && state.mode == "x2") {
                     Text(
-                        "This photo has ${"%.2f".format(pixels / 1_000_000f)} MP. Detail export is limited " +
-                            "to 4 MP on phone CPU. Crop the photo to use Detail.",
+                        "Very large 2x exports may exceed available memory. Crop first if export runs out of memory.",
                         color = palette.danger,
                         style = MeronaType.bodySmall,
                         modifier = Modifier.padding(top = 4.dp),
@@ -975,6 +975,33 @@ fun SkyPanel(
                         }
                         AiSlider("Blend", state.skyBlend, 0.1f..1f, 0.85f) { onChange(state.copy(skyBlend = it)) }
                         ToggleLine("Match scene light", state.matchLight) { onChange(state.copy(matchLight = it)) }
+                        ToggleLine("Match scene to sky", state.relightEnabled) { onChange(state.copy(relightEnabled = it)) }
+                        if (state.relightEnabled) {
+                            AiSlider("Scene match strength", state.relightStrength, 0f..1f, 0.7f) {
+                                onChange(state.copy(relightStrength = it))
+                            }
+                            AiSlider("Foreground exposure", state.relightExposure, -1f..1f, 0f, { "%+.0f".format(it * 100) }) {
+                                onChange(state.copy(relightExposure = it))
+                            }
+                            AiSlider("Ambient warmth", state.relightWarmth, -1f..1f, 0f, { "%+.0f".format(it * 100) }) {
+                                onChange(state.copy(relightWarmth = it))
+                            }
+                            AiSlider("Light X", state.relightLightX, 0f..1f, 0.72f) {
+                                onChange(state.copy(relightLightX = it))
+                            }
+                            AiSlider("Light Y", state.relightLightY, 0f..1f, 0.22f) {
+                                onChange(state.copy(relightLightY = it))
+                            }
+                            AiSlider("Haze", state.relightHaze, 0f..1f, 0.3f) {
+                                onChange(state.copy(relightHaze = it))
+                            }
+                            AiSlider("Edge light wrap", state.relightEdgeWrap, 0f..1f, 0.35f) {
+                                onChange(state.copy(relightEdgeWrap = it))
+                            }
+                            ToggleLine("Protect skin tones", state.protectSkin) {
+                                onChange(state.copy(protectSkin = it))
+                            }
+                        }
                     }
                     }
                     Text(

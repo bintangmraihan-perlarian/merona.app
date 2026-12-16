@@ -70,8 +70,8 @@ import kotlin.math.roundToInt
 
 private val SourceOptions = listOf(
     "brush" to "Brush", "linear" to "Linear", "radial" to "Radial",
-    "person" to "Person", "object" to "Object", "sky" to "Sky",
-    "color" to "Colour", "luma" to "Luma",
+    "person" to "Person", "object" to "Object", "sky" to "Sky", "foreground" to "Foreground",
+    "select" to "Tap Select", "color" to "Colour", "luma" to "Luma",
 )
 private val LocalTabs = listOf(
     "Light" to "Light", "Curve" to "Curve", "Colour" to "Colour", "Grading" to "Grading",
@@ -92,6 +92,7 @@ fun RegionsWorkspacePanel(
     personReady: Boolean,
     objectReady: Boolean,
     skyReady: Boolean,
+    selectReady: Boolean,
     hasCopiedEdit: Boolean,
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
@@ -174,16 +175,26 @@ fun RegionsWorkspacePanel(
                         onChange(region.copy(mask = region.mask.copy(source = src)))
                     }
                     when (region.mask.source) {
-                        "person", "object", "sky" -> {
+                        "person", "object", "sky", "foreground", "select" -> {
                             val ready = when (region.mask.source) {
                                 "person" -> personReady
                                 "object" -> objectReady
+                                "select" -> selectReady
                                 else -> skyReady
                             }
                             val label = when (region.mask.source) {
                                 "person" -> "Run Auto Person"
                                 "object" -> "Run Auto Object"
+                                "foreground" -> "Build Foreground Mask"
+                                "select" -> "Run Tap Select"
                                 else -> "Run Sky Mask"
+                            }
+                            if (region.mask.source == "select") {
+                                Text(
+                                    "Tap the object on the photo first, then run Tap Select. Refine with the brush.",
+                                    color = palette.muted, style = MeronaType.labelSmall,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
                             }
                             Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 RAction(
@@ -536,6 +547,9 @@ fun RegionMaskOverlay(
                             val by = (downPt.second * (base.height - 1)).roundToInt().coerceIn(0, base.height - 1)
                             val p = base.getPixel(bx, by)
                             currentOnChange(r0.copy(mask = r0.mask.copy(colorR = android.graphics.Color.red(p) / 255f, colorG = android.graphics.Color.green(p) / 255f, colorB = android.graphics.Color.blue(p) / 255f)))
+                        }
+                        r0.mask.source == "select" -> {
+                            currentOnChange(r0.copy(mask = r0.mask.copy(selectX = downPt.first, selectY = downPt.second)))
                         }
                     }
                 }

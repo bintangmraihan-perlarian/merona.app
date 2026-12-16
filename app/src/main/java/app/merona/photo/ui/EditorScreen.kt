@@ -584,7 +584,7 @@ private fun EditorScreenContent(
                 AiStore.cacheFile(context, aiPhotoName, AiStore.DEPTH_MAP).delete()
                 AiStore.cacheFile(context, aiPhotoName, AiStore.SKY_MAP).delete()
                 regions.forEach { r ->
-                    if (r.mask.source == "person" || r.mask.source == "object" || r.mask.source == "sky") {
+                    if (r.mask.source == "person" || r.mask.source == "object" || r.mask.source == "sky" || r.mask.source == "foreground" || r.mask.source == "select") {
                         RegionStore.autoFile(context, aiPhotoName, r.id, r.mask.source).delete()
                     }
                 }
@@ -929,7 +929,8 @@ private fun EditorScreenContent(
         if (base == null) { notify("Photo is not ready yet"); return }
         val packOk = when (source) {
             "person", "object" -> AiEffects.portraitPackReady()
-            "sky" -> AiEffects.skyPackReady()
+            "sky", "foreground" -> AiEffects.skyPackReady()
+            "select" -> AiEffects.selectPackReady()
             else -> true
         }
         if (!packOk) {
@@ -943,11 +944,34 @@ private fun EditorScreenContent(
                     val long = maxOf(base.width, base.height)
                     val maxSide = 1024
                     val small = if (long > maxSide) Bitmap.createScaledBitmap(base, (base.width * maxSide / long).coerceAtLeast(1), (base.height * maxSide / long).coerceAtLeast(1), true) else base
-                    val bmp = when (source) {
+                    val generated = when (source) {
                         "person" -> VisionEngine.generateMatte(small, AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.MODNET_FILE) ?: error("MODNet is missing"), true)
                         "object" -> VisionEngine.generateMatte(small, AiEffects.modelFile(AiPackCatalog.PORTRAIT_ID, AiPackCatalog.U2NETP_FILE) ?: error("U2Netp is missing"), false)
+                        "select" -> {
+                            val region = regions.firstOrNull { it.id == regionId }
+                            VisionEngine.selectObject(
+                                base,
+                                AiEffects.selectModelFile(false) ?: error("SlimSAM encoder is missing"),
+                                AiEffects.selectModelFile(true) ?: error("SlimSAM decoder is missing"),
+                                region?.mask?.selectX ?: 0.5f,
+                                region?.mask?.selectY ?: 0.5f,
+                            )
+                        }
                         else -> VisionEngine.generateSky(small, AiEffects.modelFile(AiPackCatalog.SKY_ID, AiPackCatalog.SKY_FILE) ?: error("SkyWater is missing"))
                     }
+                    val bmp = if (source == "foreground") {
+                        val iw = generated.width; val ih = generated.height
+                        val ip = IntArray(iw * ih)
+                        generated.getPixels(ip, 0, iw, 0, 0, iw, ih)
+                        val op = IntArray(iw * ih) { i ->
+                            val q = ip[i]
+                            val lum = (0.2126f * ((q shr 16) and 0xff) + 0.7152f * ((q shr 8) and 0xff) + 0.0722f * (q and 0xff)).roundToInt().coerceIn(0, 255)
+                            val inv = (255 - lum).coerceIn(0, 255)
+                            (0xff shl 24) or (inv shl 16) or (inv shl 8) or inv
+                        }
+                        val invBmp = Bitmap.createBitmap(op, iw, ih, Bitmap.Config.ARGB_8888)
+                        generated.recycle(); invBmp
+                    } else generated
                     val file = RegionStore.autoFile(context, name, regionId, source)
                     AiStore.saveBitmap(file, bmp)
                     bmp.recycle()
@@ -2016,6 +2040,7 @@ private fun EditorScreenContent(
                         personReady = AiEffects.portraitPackReady(),
                         objectReady = AiEffects.portraitPackReady() && AiEffects.objectPackReady(),
                         skyReady = AiEffects.skyPackReady(),
+                        selectReady = AiEffects.selectPackReady(),
                         hasCopiedEdit = regionClipboard != null,
                         onSelect = { id ->
                             selectedRegionId = id

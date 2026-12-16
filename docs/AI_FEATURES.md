@@ -1,6 +1,6 @@
 # AI studio features
 
-Merona 0.9.5 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
+Merona 0.9.6 adds a shared AI workspace under the AI tab. Every feature runs on the phone after a
 one-time model pack download. Models are never bundled in the APK. The source, size, RAM estimate,
 and licence for each pack are shown in Settings and in the model manager.
 
@@ -8,8 +8,10 @@ and licence for each pack are shown in Settings and in the model manager.
 
 - **Portrait & Depth**: MODNet fp32 (25.9 MB) for portrait hair and shoulder alpha, Depth Anything
   V2 Small fp32 (99.1 MB) for relative depth, and U2Netp (4.6 MB) for a light single-object mask.
-- **Detail 2x**: Real-ESRGAN General x4v3 in balanced, keep-texture, and strong-cleanup variants
-  (14.6 MB total).
+- **Tap Select**: SlimSAM quantized vision encoder and prompt decoder (14 MB) for tapping an
+  object in Regions to build a mask.
+- **Detail 2x**: native Real-ESRGAN x2plus for true balanced 2x, plus Real-ESRGAN General x4v3
+  texture variants for Detail Boost and cleanup (82 MB total).
 - **Clean Detail**: Retinexformer low-light ONNX model (6.8 MB).
 - **Sky Grade**: SkyWater SegFormer B2 fp32 (99.3 MB).
 - **Merona Skies**: five photographic 2K HDR sky plates from Poly Haven (CC0, 23 MB) for Sky
@@ -148,6 +150,8 @@ sidecar and apply the stack after object removal, geometry, and colour rendering
 - Depth is relative, so focus and lighting controls use 0 to 100 rather than metres or f-stops.
 - Detail export is capped at 4 MP on phone CPU; larger images need cropping.
 - Region local edits exclude lens correction, colour-fringing removal, vignette, and AI models.
+- Tap Select runs on the editing preview and can take several seconds per tap.
+- Scene Match is a controlled colour and light composite, not generative relighting.
 - Clean Detail is conservative and intentionally gated for dark photos.
 - Sky Swap is a designed composite and has limits on water and glass reflections.
 - AOT-GAN, face restoration, diffusion inpainting, and generative expand are not offered.

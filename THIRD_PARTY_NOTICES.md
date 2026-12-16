@@ -99,6 +99,18 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 - Captures: Kloofendal 48d Partly Cloudy, Qwantani Sunset, Qwantani Dusk 2, Kloofendal Overcast,
   Qwantani Night. Downloaded on demand through Merona Skies and tone mapped on device.
 
+## SlimSAM (Tap Select)
+
+- Model: SlimSAM 77-uniform, quantized ONNX vision encoder and prompt decoder.
+- Source: https://huggingface.co/Xenova/slimsam-77-uniform
+- License: Apache-2.0.
+
+## Real-ESRGAN x2plus ONNX
+
+- Model: Real-ESRGAN x2plus, native 2x super-resolution.
+- ONNX export: https://huggingface.co/swyrocks/unfade-realesrgan-x2plus-onnx
+- License: BSD-3-Clause.
+
 ## Models not offered
 
 ZITS, MAT, Stable Diffusion inpainting, and Flux Fill are not downloaded or bundled. Their

@@ -79,6 +79,15 @@ data class SkyState(
     val skyRotation: Float = 0f,
     val skyBlend: Float = 0.85f,
     val matchLight: Boolean = true,
+    val relightEnabled: Boolean = true,
+    val relightStrength: Float = 0.7f,
+    val relightExposure: Float = 0f,
+    val relightWarmth: Float = 0f,
+    val relightLightX: Float = 0.72f,
+    val relightLightY: Float = 0.22f,
+    val relightHaze: Float = 0.3f,
+    val relightEdgeWrap: Float = 0.35f,
+    val protectSkin: Boolean = true,
 ) {
     val isActive: Boolean get() = gradeEnabled || swapEnabled
 }
@@ -249,6 +258,15 @@ object AiStore {
             put("skyRotation", e.sky.skyRotation.toDouble())
             put("skyBlend", e.sky.skyBlend.toDouble())
             put("matchLight", e.sky.matchLight)
+            put("relightEnabled", e.sky.relightEnabled)
+            put("relightStrength", e.sky.relightStrength.toDouble())
+            put("relightExposure", e.sky.relightExposure.toDouble())
+            put("relightWarmth", e.sky.relightWarmth.toDouble())
+            put("relightLightX", e.sky.relightLightX.toDouble())
+            put("relightLightY", e.sky.relightLightY.toDouble())
+            put("relightHaze", e.sky.relightHaze.toDouble())
+            put("relightEdgeWrap", e.sky.relightEdgeWrap.toDouble())
+            put("protectSkin", e.sky.protectSkin)
         })
         val strokes = JSONArray()
         e.matteStrokes.forEach { stroke ->
@@ -348,6 +366,15 @@ object AiStore {
                 skyRotation = skyObj.optDouble("skyRotation", 0.0).toFloat(),
                 skyBlend = skyObj.optDouble("skyBlend", 0.85).toFloat(),
                 matchLight = skyObj.optBoolean("matchLight", true),
+                relightEnabled = skyObj.optBoolean("relightEnabled", true),
+                relightStrength = skyObj.optDouble("relightStrength", 0.7).toFloat(),
+                relightExposure = skyObj.optDouble("relightExposure", 0.0).toFloat(),
+                relightWarmth = skyObj.optDouble("relightWarmth", 0.0).toFloat(),
+                relightLightX = skyObj.optDouble("relightLightX", 0.72).toFloat(),
+                relightLightY = skyObj.optDouble("relightLightY", 0.22).toFloat(),
+                relightHaze = skyObj.optDouble("relightHaze", 0.3).toFloat(),
+                relightEdgeWrap = skyObj.optDouble("relightEdgeWrap", 0.35).toFloat(),
+                protectSkin = skyObj.optBoolean("protectSkin", true),
             ),
             matteStrokes = strokes,
             matteModel = root.optString("matteModel", "portrait"),

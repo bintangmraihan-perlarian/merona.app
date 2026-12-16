@@ -8,7 +8,7 @@ import.
   <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust%20%2B%20wgpu-000000?logo=rust&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.5-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.6-blue">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -60,8 +60,10 @@ import.
   and luminance-range masks, invert, feather, matte colour and opacity, and cutout are available
   immediately. Auto Person, Auto Object, and Sky masks reuse the optional model packs. Multiple
   regions can carry separate local Light, Curve, Colour, Grading, Blur, Effects, and Detail edits.
-- Sky Swap in 0.9.5 projects downloadable HDR sky plates onto a spherical sky field, so zoom, pan,
-  and rotation keep real cloud perspective instead of clamping into vertical colour streaks.
+- Sky Swap projects downloadable HDR sky plates onto a spherical sky field with horizon alignment.
+  Scene Match relights the foreground, adds haze and edge light wrap, and protects skin tones so a
+  golden-hour or night sky fits the whole scene. Regions adds Tap Select with SlimSAM, plus a
+  Foreground mask derived from the sky mask.
 
 ## Object removal models
 
@@ -82,7 +84,8 @@ AI feature packs add the rest of the AI studio:
 | pack | contents | download | RAM | license |
 |---|---|---:|---:|---|
 | Portrait & Depth | MODNet, Depth Anything V2 Small, U2Netp | 130 MB | 4 GB+ | Apache-2.0 |
-| Detail 2x | Real-ESRGAN General x4v3, three texture variants | 14.6 MB | 4 GB+ | BSD-3-Clause |
+| Tap Select | SlimSAM quantized tap-to-select encoder and decoder | 14 MB | 4 GB+ | Apache-2.0 |
+| Detail 2x | Native Real-ESRGAN x2plus plus General x4v3 variants | 82 MB | 6 GB+ | BSD-3-Clause |
 | Clean Detail | Retinexformer low-light ONNX | 6.8 MB | 4 GB+ | MIT |
 | Sky Grade | SkyWater SegFormer B2 | 99 MB | 4 GB+ | MIT |
 | Merona Skies | Five Poly Haven CC0 2K HDR sky plates | 23 MB | 4 GB+ | CC0 |
@@ -185,7 +188,7 @@ More detail: [architecture](docs/ARCHITECTURE.md), [AI features](docs/AI_FEATURE
 
 ## Status
 
-Current release: 0.9.5 (versionCode 64). The app is not on a store yet. Signed APKs are built
+Current release: 0.9.6 (versionCode 65). The app is not on a store yet. Signed APKs are built
 locally. Known gaps:
 
 - Regions supports ordered mask-based selective edits with local Light, Curve, Colour, Grading,
@@ -193,7 +196,7 @@ locally. Known gaps:
   enhancement remain whole-image only. AI masks cover people-first portraits, a light
   single-object fallback, and sky; arbitrary multi-object segmentation, face restoration,
   generative expand, and healing layers are not implemented;
-- Detail 2x export is capped at 4 MP on phone CPU and larger photos must be cropped first;
+- Detail 2x streams tiles into the output, so export is limited by output memory (up to 48 MP output) rather than a 4 MP cap; very large exports can take minutes;
 - Clean Detail uses the Retinexformer ONNX fallback and is intentionally exposure-gated;
 - local adjustments in imported presets are applied globally;
 - three looks remain above 3 ΔE2000;

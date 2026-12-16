@@ -1,6 +1,6 @@
 # Changelog
 
-Every signed build from **0.1.0** through **0.9.5**, newest first. The table is the short version:
+Every signed build from **0.1.0** through **0.9.6**, newest first. The table is the short version:
 what changed, when it was built, and the one measurable effect. Detailed write-ups live in
 [docs/BENCHMARK.md](docs/BENCHMARK.md) for the colour iterations.
 
@@ -9,6 +9,7 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 | Version | Built | What changed |
 |---|---|---|
+| 0.9.6 | 2026-12-16 17:00 | Sky Swap gets horizon alignment and Scene Match foreground relighting with exposure, warmth, directional light, haze, edge light wrap, and skin protection. Regions adds Tap Select with SlimSAM and a Foreground mask source. Detail 2x adds native Real-ESRGAN x2plus and streams tiles into the final bitmap, removing the 4 MP cap up to 48 MP output. Model licence metadata now uses full-width rows, and the camera viewfinder fits between the top bar and shutter controls. |
 | 0.9.5 | 2026-12-16 11:00 | Sky Swap now uses spherical perspective projection for the HDR sky plates, preventing clamped vertical colour streaks at small scale or high pan. Depth Studio rim light is edge-limited instead of flooding the subject, depth blur has a stronger falloff plus background blur protection, and AI sliders use a fast live preview while dragging. Regions keeps the brush size ring only while resizing, paints live strokes during a drag, and gives Delete a clean compact action button. |
 | 0.9.4 | 2026-12-15 21:45 | Regions becomes a multi-mask selective editor with local Light, Curve, Colour, Grading, Blur, Effects, and Detail controls. Manual brush, linear/radial gradients, colour and luminance ranges, feather, invert, colour/opacity matte, two-finger zoom, cutout, and model-free Regions work without downloads; Person, Object, and Sky are optional masks. Detail 2x uses area-averaged native 4x downsampling, larger overlap tiles, a real AI preview, and a 4 MP export limit. Clean Detail uses one luminance gain in linear light, removing the red cast. Sky Swap uses five downloadable CC0 2K HDR Poly Haven sky plates tone mapped on device, plus Depth Studio brush size. |
 | 0.9.3 | 2026-12-15 20:35 | On-device AI studio. AI hub adds Depth Studio (Drift focus blur, Atelier/Rim/Beam/Daybreak/Torch lighting, Graphite monochrome, focus pin, depth and matte views, refine brush), Regions (MODNet portrait and U2Netp object masks, cutout PNG), Detail Boost and Detail 2x with Real-ESRGAN x4v3, Clean Detail low-light with exposure gate and camera capture step, Grade Assist with explainable suggestions and amount, and Sky Grade plus procedural Sky Swap. Four feature packs download on demand with SHA-256 checks; AI state persists in sidecars, works with undo/redo, save thumbnails, share, single and batch export. |
@@ -76,6 +77,7 @@ The 210-pair mean CIEDE2000 is quoted in the colour rows; it starts when the cor
 
 ## Notable releases
 
+- **0.9.6**: horizon-aware sky with scene relighting, SlimSAM tap-to-select, native x2 streaming detail, responsive licence cards, and a fixed camera viewfinder layout.
 - **0.9.5**: spherical sky projection, corrected rim lighting and stronger depth/background blur, live AI slider preview, and cleaner Regions drawing and actions.
 - **0.9.4**: multi-region selective editing, manual and auto masks, local adjustments, better Detail and Clean Detail pipelines, and photographic sky plates.
 - **0.9.3**: on-device AI studio with depth focus and portrait lighting, regions and cutout,

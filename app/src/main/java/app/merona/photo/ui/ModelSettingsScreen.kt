@@ -395,9 +395,9 @@ private fun ModelCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Spec("RAM", "${model.minRamGb} GB+")
-            Spec("Speed", model.speed)
-            Spec("License", model.license)
+            Spec("Speed", model.speed, Modifier.weight(1f))
         }
+        LicenseInfo(model.license)
 
         Text(
             "Best for: ${model.bestFor}",
@@ -585,9 +585,9 @@ private fun PackCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Spec("RAM", "${pack.minRamGb} GB+")
-            Spec("Speed", pack.speed)
-            Spec("License", pack.license)
+            Spec("Speed", pack.speed, Modifier.weight(1f))
         }
+        LicenseInfo(pack.license)
         Text(
             "Best for: ${pack.bestFor}",
             color = palette.muted,
@@ -691,16 +691,32 @@ private fun PackCard(
 }
 
 @Composable
-private fun Spec(label: String, value: String) {
+private fun Spec(label: String, value: String, modifier: Modifier = Modifier) {
     val palette = MeronaColors
     Column(
-        modifier = Modifier
-            .clip(CircleShape)
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
             .background(palette.surfaceRaised)
             .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
         Text(label, color = palette.subtle, style = MeronaType.labelSmall)
-        Text(value, color = palette.text, style = MeronaType.numericSmall)
+        Text(value, color = palette.text, style = MeronaType.numericSmall, maxLines = 2)
+    }
+}
+
+@Composable
+private fun LicenseInfo(value: String) {
+    val palette = MeronaColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceRaised)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text("License", color = palette.subtle, style = MeronaType.labelSmall)
+        Text(value, color = palette.text, style = MeronaType.bodySmall)
     }
 }
 

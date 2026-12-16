@@ -35,6 +35,8 @@ data class RegionMaskSpec(
     val lumaLow: Float = 0f,
     val lumaHigh: Float = 1f,
     val lumaFeather: Float = 0.2f,
+    val selectX: Float = 0.5f,
+    val selectY: Float = 0.5f,
     val invert: Boolean = false,
     val feather: Float = 0.35f,
 )
@@ -154,6 +156,7 @@ private fun encode(regions: List<EditRegion>): JSONArray {
         mo.put("colorG", m.colorG.toDouble()); mo.put("colorB", m.colorB.toDouble())
         mo.put("colorTolerance", m.colorTolerance.toDouble()); mo.put("lumaLow", m.lumaLow.toDouble())
         mo.put("lumaHigh", m.lumaHigh.toDouble()); mo.put("lumaFeather", m.lumaFeather.toDouble())
+        mo.put("selectX", m.selectX.toDouble()); mo.put("selectY", m.selectY.toDouble())
         mo.put("invert", m.invert); mo.put("feather", m.feather.toDouble())
         val sa = JSONArray()
         m.strokes.forEach { s ->
@@ -200,6 +203,8 @@ private fun parse(arr: JSONArray): List<EditRegion> {
             lumaLow = mo.optDouble("lumaLow", 0.0).toFloat(),
             lumaHigh = mo.optDouble("lumaHigh", 1.0).toFloat(),
             lumaFeather = mo.optDouble("lumaFeather", 0.2).toFloat(),
+            selectX = mo.optDouble("selectX", 0.5).toFloat(),
+            selectY = mo.optDouble("selectY", 0.5).toFloat(),
             invert = mo.optBoolean("invert", false),
             feather = mo.optDouble("feather", 0.35).toFloat(),
         )
@@ -323,7 +328,7 @@ object RegionMasks {
                     cov[y * mw + x] = 1f - (d * d * (3f - 2f * d)).coerceIn(0f, 1f)
                 }
             }
-            "person", "object", "sky" -> {
+            "person", "object", "sky", "foreground", "select" -> {
                 val f = RegionStore.autoFile(context, photoName, region.id, spec.source)
                 if (f.isFile) {
                     val src = BitmapFactory.decodeFile(f.absolutePath)

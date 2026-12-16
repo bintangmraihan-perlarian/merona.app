@@ -189,6 +189,86 @@ class CameraController(private val context: Context) {
         applyManualLive()
     }
 
+
+    /**
+     * Optical zoom stops in multiples of the main lens. Physical camera IDs are read
+     * from Camera2 characteristics and their 35mm-equivalent focal lengths are compared
+     * with the main lens. The logical camera's zoom ratio switches between sensors, so
+     * a phone with 0.6x ultrawide, 1x main, and 5x telephoto exposes 0.6, 1, 2 and 5
+     * instead of an invented 3x stop.
+     */
+    fun lensChoices(id: String = cameraId): List<Float> {
+        val front = isFrontFacing(id)
+        val zr = zoomRange(id)
+        if (front) {
+            val out = mutableListOf(1f)
+            if (zr.endInclusive >= 2f) out.add(2f)
+            return out
+        }
+        val backIds = listCameras().filter { backFacing(it) }
+        val focalById = LinkedHashMap<String, Float>()
+        if (backIds.isNotEmpty()) {
+            val logicalIds = mutableSetOf<String>()
+            for (logical in backIds) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    runCatching {
+                        val ch = manager.getCameraCharacteristics(logical)
+                        if (ch.physicalCameraIds.isNotEmpty()) logicalIds.add(logical)
+                    }
+                }
+            }
+            val candidateIds = LinkedHashSet<String>()
+            candidateIds.addAll(backIds)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                for (logical in backIds) {
+                    runCatching {
+                        candidateIds.addAll(manager.getCameraCharacteristics(logical).physicalCameraIds)
+                    }
+                }
+            }
+            for (cid in candidateIds) {
+                runCatching {
+                    if (!backFacing(cid)) return@runCatching
+                    val ch = manager.getCameraCharacteristics(cid)
+                    // Logical cameras list multiple focal lengths. Only physical sensors
+                    // describe one real lens, unless the device is an older single-lens camera.
+                    val focalList = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS) ?: return@runCatching
+                    if (logicalIds.contains(cid) || focalList.size > 1) return@runCatching
+                    val sensor = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return@runCatching
+                    val diagonal = kotlin.math.hypot(sensor.width.toDouble(), sensor.height.toDouble()).toFloat()
+                    if (diagonal <= 0.01f) return@runCatching
+                    val equiv = focalList.first() * 43.27f / diagonal
+                    if (equiv in 8f..300f) focalById[cid] = equiv
+                }
+            }
+        }
+        if (focalById.isEmpty()) {
+            val out = mutableListOf(1f)
+            if (zr.start <= 0.65f) out.add(0, zr.start.coerceAtLeast(0.4f))
+            if (zr.endInclusive >= 2f) out.add(2f)
+            if (zr.endInclusive >= 5f) out.add(5f)
+            return out.distinct().sorted()
+        }
+        val all = focalById.values.toList()
+        val mainEquiv = all.filter { it in 18f..32f }.minByOrNull { abs(it - 24f) } ?: all.minByOrNull { abs(it - 24f) } ?: 24f
+        val ratios = mutableListOf<Float>()
+        for (equiv in all) {
+            val r = equiv / mainEquiv
+            if (r in 0.35f..15f) {
+                if (ratios.none { abs(it - r) / r < 0.12f }) ratios.add(r)
+            }
+        }
+        if (ratios.none { abs(it - 1f) < 0.12f }) ratios.add(1f)
+        // 2x is a useful main-sensor crop and is kept only when no optical lens is near it.
+        if (ratios.none { it in 1.6f..2.4f } && zr.endInclusive >= 2f) ratios.add(2f)
+        return ratios.sorted()
+    }
+
+    private fun backFacing(id: String): Boolean = runCatching {
+        manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+            CameraCharacteristics.LENS_FACING_BACK
+    }.getOrDefault(false)
+
     /** Convert EV stops (-3..+3) into this camera's hardware AE compensation steps. */
     fun setEvStops(stops: Float) {
         val ch = runCatching { manager.getCameraCharacteristics(cameraId) }.getOrNull()

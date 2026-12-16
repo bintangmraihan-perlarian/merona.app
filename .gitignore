@@ -33,3 +33,6 @@ bench-data/
 
 # Agent tooling, not part of the app
 .agents/
+
+# Local brand masters (runtime resources are copied into app/src/main/res)
+/branding/

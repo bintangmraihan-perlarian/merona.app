@@ -1,6 +1,9 @@
 package app.merona.photo.ui
 
 import androidx.compose.foundation.background
+import app.merona.photo.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +47,7 @@ fun SettingsScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.9.6"
+        }.getOrNull() ?: "0.9.7"
     }
     LaunchedEffect(Unit) {
         ModelRepository.init(context)
@@ -63,6 +66,25 @@ fun SettingsScreen(
             title = "Settings",
             subtitle = "Appearance, models, and engine",
         )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_merona_horizontal),
+                contentDescription = "Merona",
+                modifier = Modifier.height(38.dp),
+            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Camera and photo editor", color = palette.muted, style = MeronaType.labelSmall)
+                Text("v$versionName", color = palette.subtle, style = MeronaType.numericSmall)
+            }
+        }
 
         Column(
             modifier = Modifier

@@ -8,7 +8,7 @@ import.
   <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust%20%2B%20wgpu-000000?logo=rust&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.6-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.7-blue">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <a href="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bintangmraihan-perlarian/merona.app/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -42,10 +42,12 @@ import.
   reduction; four blur modes; crop, rotate, and flip.
 - Library: sidecars, undo and redo, hold to compare, copy and paste edits, preset strength from
   0 to 200 percent, save as preset, batch export, and an optional film border.
-- Camera: photo, video, and pro modes; multi-lens zoom; EV, shutter, ISO, white balance, and
-  focus; live preset preview in the viewfinder. The device gallery gets the filtered JPEG. Merona
-  Home keeps the full original frame with the filter and crop as editable sidecar data, so the
-  filter can be removed or changed later.
+- Camera: photo, video, and pro modes; dynamic optical lens switching discovered from Camera2
+  physical sensors and 35mm-equivalent focal lengths; EV, shutter, ISO, white balance, and focus;
+  live preset preview in the viewfinder. The device gallery gets the filtered JPEG. Merona Home
+  keeps the full original frame with the filter and crop as editable sidecar data, so the filter
+  can be removed or changed later. The launcher icon, splash canvas, and Settings brand lockup use
+  the Merona Tone Curve identity.
 - Object removal: brush over an object, run a model on the phone, then keep the fill or run it
   again. One finger paints; two fingers zoom and drag the photo. The brush slider shows the live
   size on the image and in source pixels. Accepted removals survive a restart and stay undoable
@@ -188,7 +190,7 @@ More detail: [architecture](docs/ARCHITECTURE.md), [AI features](docs/AI_FEATURE
 
 ## Status
 
-Current release: 0.9.6 (versionCode 65). The app is not on a store yet. Signed APKs are built
+Current release: 0.9.7 (versionCode 66). The app is not on a store yet. Signed APKs are built
 locally. Known gaps:
 
 - Regions supports ordered mask-based selective edits with local Light, Curve, Colour, Grading,

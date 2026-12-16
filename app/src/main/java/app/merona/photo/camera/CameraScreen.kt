@@ -198,6 +198,7 @@ private fun CameraScreenContent(
     // Multi-lens / hardware zoom state.
     var zoomRatio by remember { mutableFloatStateOf(1f) }
     var zoomRange by remember { mutableStateOf(controller.zoomRange()) }
+    var lensRevision by remember { mutableIntStateOf(0) }
 
     // Horizon level roll angle in degrees (active only when Grid is enabled).
     var horizonRollDeg by remember { mutableFloatStateOf(0f) }
@@ -725,15 +726,8 @@ private fun CameraScreenContent(
                 }
             }
 
-            // Multi-lens / Zoom switcher pill (0.5x / 1x / 2x / 3x based on device hardware).
-            val lensStops = remember(zoomRange) {
-                buildList {
-                    if (zoomRange.start <= 0.65f) add(zoomRange.start.coerceAtLeast(0.5f))
-                    add(1f)
-                    if (zoomRange.endInclusive >= 2f) add(2f)
-                    if (zoomRange.endInclusive >= 3f) add(3f)
-                }
-            }
+            // Optical lens switcher discovered from Camera2 physical sensors and 35mm-equivalent focal lengths.
+            val lensStops = remember(zoomRange, lensRevision) { controller.lensChoices() }
             if (lensStops.size > 1 && !showFilters && proSelected == null) {
                 LiquidGlass(corner = 20.dp, shape = CircleShape, tint = Color(0x99121216)) {
                     Row(
@@ -949,6 +943,7 @@ private fun CameraScreenContent(
                     controller.switchCamera(surf) { openedId, err ->
                         evLocked = false
                         focusMarker = null
+                        lensRevision++
                         if (err != null) {
                             notify(err, error = true)
                         } else {
